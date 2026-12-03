@@ -1,58 +1,67 @@
-# 🕹️ Oyun Rafı
+# Yörünge Avı
 
-Gamer rutininin ürettiği küçük ama **bitmiş** tarayıcı oyunlarının rafı.
-Haftada iki oyun (pazartesi ve perşembe); her biri kurulumsuz, sunucusuz, derlemesiz — tek dosya HTML.
+**Kanat:** arcade/fizik
+**Tek cümle:** Bir yıldızın çekiminde dönen gemini yalnızca hız yönünde itip frenleyerek yörüngeni değiştiriyor, yakıt bitmeden yeşil işaretlere değiyorsun.
 
-**→ [Rafı aç: `index.html`](index.html)**
+## Nasıl oynanır
+**Tarayıcıda oyna (kurulumsuz):**
+https://htmlpreview.github.io/?https://github.com/MuratKingdom/oyun-rafi/blob/oyun/yorunge-avi/index.html
+Bu, üçüncü taraf bir görüntüleyicidir; kurulum gerektirmez ama garanti edilmez ve bu link
+tarayıcıda elle denenmemiştir.
 
-GitHub Pages açıksa raf doğrudan `https://muratkingdom.github.io/oyun-rafi/`
-adresinde oynanır. Açık değilse: depoyu klonla, `index.html`'i tarayıcıda aç.
+**Yerelde oynamak istersen:** `oyun-rafi` deposunda `oyun/yorunge-avi` dalını seç → Code →
+Download ZIP (veya dalı klonla), `index.html` dosyasını herhangi bir modern tarayıcıda aç.
+Tek dosya isteyen için `oyun-tek-dosya.html` tek başına çalışır. Kurulum, derleme, sunucu,
+internet bağlantısı gerekmez.
 
-## Oyunlar
+## Kontroller
+- **Boşluk / ↑ / W** (basılı tut): hız yönünde it — hızlanırsın, yörüngenin karşı tarafı yükselir
+- **↓ / S / Shift** (basılı tut): hızına ters it — yavaşlarsın, yörüngenin karşı tarafı alçalır
+- **Dokunma / fare:** tuvalin sağ yarısına basılı tut = hızlan, sol yarısına = yavaşla
+- **R** (veya oyun bitince Boşluk / tıklama): yeniden başla
+- **M:** sesi aç/kapat
 
-| Oyun | Kanat | Ne | Oyna | Kaynak |
-|---|---|---|---|---|
-| Yerçekimi Tüneli | arcade/fizik | Tek tuşla yerçekimini ters çevirip dar bir tünelde engellerden kaçıyorsun. | [`oyunlar/gravtunel/`](oyunlar/gravtunel/index.html) | [`oyun/gravtunel`](../../tree/oyun/gravtunel) |
-| Son Kuyu | sandbox/inşa | 5×5 karede kolektör kurup kuyu inşa ederek tükenen suyu dengeliyorsun. | [`oyunlar/sonkuyu/`](oyunlar/sonkuyu/index.html) | [`oyun/sonkuyu`](../../tree/oyun/sonkuyu) |
-| Sekme Gücü (Bopgate) | arcade/fizik | Zıplayan topu tek tuşla havada tutup dar kapılardan geçiriyorsun; sonsuz mod, mağaza, günlük görevler, neon görünüm. | [`oyunlar/sekmeguc/`](oyunlar/sekmeguc/index.html) | [`oyun/sekmeguc`](../../tree/oyun/sekmeguc) |
-| Tohum Payı | sandbox/inşa | Altı tarlada tohum ayırıp her akşam artan yemek payını karşılıyorsun. | [`oyunlar/tohumpayi/`](oyunlar/tohumpayi/index.html) | [`oyun/tohumpayi`](../../tree/oyun/tohumpayi) |
+## Ana mekanik, amaç ve kurallar
+- Gemi merkezdeki yıldızın ters-kare çekiminde serbestçe döner; dümen yok, yalnızca hız
+  yönünde ileri/geri itki var. Mavi noktalar itkisiz gelecek 6 saniyelik yolu gösterir.
+- Yeşil halkaya değmek 1 işarettir: yakıt eklenir (32'den başlayıp 14'e kadar azalır) ve yeni
+  işaret yıldızın başka bir yanında, farklı bir yarıçapta çıkar.
+- İlk itkiden sonra yakıt saniyede 4 azalır, itki sırasında ek 15/sn harcanır.
+- **Kayıp:** "Yıldıza düştün" (yıldıza çarpma), "Yörüngeden koptun: uzaya savruldun" (kesikli
+  kırmızı sınırı aşma), "Yakıt bitti".
+- **Kazanç:** 15 işaret. Skor = toplanan işaret; rekor `localStorage`'da tutulur.
+- Her yeniden başlatma yeni bir tohumla farklı işaret dizisi üretir.
 
-Her oyunun ayrıntılı kaydı — ana mekanik, ne çalışıyor / ne eksik,
-geliştirmek için ilk adım, doğrulama durumu — katalog issue'sundadır.
+## NE ÇALIŞIYOR
+- Ters-kare çekimli yörünge, hız yönünde itki/fren, yakıt tüketimi (kanıt: T1, T5c)
+- Üç kayıp sebebi ve ekranda yazılması; boşta kalan oyuncu ~25 sn'de yakıtsız kalır (kanıt: T2, T2b, T2c, W4, tarayıcı)
+- İleri simülasyonla oynayan bot 8 seed'in hepsinde işaret topluyor (4–15), 4'ünde 15'e ulaşıp kazanıyor (kanıt: T3)
+- Tek tuşla temiz yeniden başlatma (kanıt: T4, T5d, tarayıcı)
+- Canvas çizim, skor/yakıt/rekor göstergesi, tahmini yol, dokunmayla itki (kanıt: T5b, T5e, W3, headless Chromium ekran görüntüsü)
 
-## Bu depo nasıl düzenlenmiş
+## NE EKSİK / İSKELE
+- İnsan oynanışına göre denge ayarlanmadı (itki, yakıt ve işaret yarıçapı bot simülasyonuyla seçildi)
+- Dokunma kontrolü kodda var, gerçek dokunmatik cihazda denenmedi; ayrı mobil buton görseli yok
+- Tek çekim merkezi; ikinci gezegen, engel veya hareketli işaret yok
+- Ses ve parçacıklar duyulup görülerek denenmedi
 
-- **`main`** — rafın kendisi. `index.html` (vitrin), `oyunlar/<ad>/index.html`
-  (oynanabilir kopyalar), `tools/`, `.github/`.
-- **`oyun/<ad>`** — her oyunun kendi dalı: kaynak dosyalar, testler, kendi
-  README'si, LICENSE ve `oyun-tek-dosya.html` (tek dosya derlemesi).
-- **[issue #2 — 🕹️ Katalog](../../issues/2)** — rutinin okuduğu kalıcı katalog.
-  Aynı fikri iki kez kurmamak ve üst üste aynı türden oyun yapmamak için var.
-- **[issue #1 — 🎮 Koşu raporları](../../issues/1)** — her koşunun arşivi.
+## Doğrulama durumu
+- `node --check`: 6 JS dosyası, çıkış kodu 0
+- `node test.js`: T1, T2, T2b, T2c, T3, T4, T4b PASS (çıkış 0)
+- `node test-dom.js`: T5a–T5e PASS (çıkış 0)
+- Headless Chromium (Playwright) ile `index.html` ve `oyun-tek-dosya.html` `file://` üzerinden açıldı;
+  Boşluk itki verdi, ↓ basılı tutulunca "Yakıt bitti" ekranı çıktı, R yeniden başlattı; konsol hatası 0, dış istek 0.
 
-`main`'deki oynanabilir kopyalar, oyun dallarındaki `oyun-tek-dosya.html`
-dosyalarının birebir kopyalarıdır. Rutin yalnız dallara ve issue'lara yazar,
-`main`'i hiç bilmez — bu yüzden kopyaların eskimesi gerçek bir risk.
-`tools/raf-tazelik.sh` bunu denetler ve `.github/workflows/raf-tazelik.yml`
-her `main` push'unda, ayrıca rutin koşularının ertesi günü (salı ve cuma)
-otomatik çalıştırır. Eskime sessiz kalmaz, CI'ı kırar.
+Oynanabilirliği tarayıcıda elle doğrulanmadı; headless mantık ve yükleme testleri geçti.
 
-Yeni bir oyun dalı eklendiğinde rafı güncellemek için:
+## Varlıklar ve telif
+Tüm görseller Canvas ile, sesler WebAudio ile kod içinde üretilmiştir. Dış varlık, dış font,
+CDN bağımlılığı yoktur. Bu oyun hiçbir tescilli oyunun klonu değildir; genel "Kepler yörüngesi
+ve hız yönünde itkiyle yörünge değiştirme" fizik fikrinden esinlenilmiştir.
 
-```bash
-git fetch origin '+refs/heads/oyun/*:refs/remotes/origin/oyun/*'
-git show origin/oyun/<ad>:oyun-tek-dosya.html > oyunlar/<ad>/index.html
-# sonra index.html'e oyunun kartını ekle
-./tools/raf-tazelik.sh   # yeşil olmalı
-```
+## Bilinen sınır
+`file://` altında en yüksek skor kaydı bazı tarayıcılarda çalışmayabilir; oyun yine oynanır.
 
-## Dürüstlük notu
-
-Oyunların hiçbiri bir insan tarafından uzun süre elle oynanarak test
-edilmedi. Doğrulama, her oyunun kendi dalındaki mantık ve DOM testleriyle
-(hepsi PASS, çıkış kodu 0) ve headless tarayıcıda açılış + girdi + ekran
-görüntüsü kontrolleriyle yapıldı. Her oyunun README'si ve katalog satırı
-"NE ÇALIŞIYOR" ile "NE EKSİK" bölümlerini ayrı ayrı listeler.
-
-Tüm görseller Canvas ile, sesler WebAudio ile kod içinde üretilir. Dış varlık,
-dış font, dış kütüphane yoktur.
+## Geliştirmek isteyen için ilk adım
+`logic.js` içindeki `C.THRUST`, `C.DRAIN`/`C.BURN` ve `placeBeacon()`'daki yarıçap aralığını insan
+oynanışına göre dengele; ardından `physics()`'e ikinci bir küçük çekim merkezi ekle.

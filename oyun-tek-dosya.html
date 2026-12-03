@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Yörünge Avı</title>
+<style>
+html,body{margin:0;background:#04060e;color:#cfe0ff;font-family:system-ui,sans-serif;text-align:center}
+canvas{display:block;margin:8px auto;max-width:100%;height:auto;touch-action:none;background:#070a16}
+p{margin:4px 8px;font-size:14px}
+</style></head><body>
+<canvas id="c" width="480" height="500"></canvas>
+<p>Boşluk/↑: hızlan · ↓/Shift: yavaşla · dokunma: sağ yarı hızlan, sol yarı yavaşla · R: yeniden · M: ses</p>
+<script>
+// Yörünge Avı — saf oyun mantığı. DOM yok, canvas yok.
+(function () {
+  var C = {
+    GM: 1573000,      // merkez yıldızın çekimi (px^3/s^2): r=130'da dairesel hız 110 px/s
+    SUN_R: 26,        // yıldız yarıçapı
+    R_MAX: 232,       // bu yarıçapı aşan gemi kopar
+    R0: 130,          // başlangıç yörüngesi
+    THRUST: 70,       // itki ivmesi (px/s^2), hız yönünde (+) veya tersine (-)
+    FUEL0: 100,
+    DRAIN: 4,         // ilk girdiden sonra saniyede yakıt kaybı
+    BURN: 15,         // itki sırasında ek yakıt kaybı / sn
+    PICK: 16,         // işaret toplama mesafesi
+    WIN: 15,          // bu kadar işaret = kazanç
+    SUB: 4            // fizik alt adımı
+  };
+  function rng(s) { // mulberry32 — durum state.rng içinde
+    s.rng = (s.rng + 0x6D2B79F5) | 0;
+    var t = s.rng;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  function placeBeacon(s) {
+    var a0 = Math.atan2(s.y, s.x);
+    var r = 62 + rng(s) * 150;
+    var a = a0 + Math.PI * (0.45 + rng(s) * 1.1); // geminin bulunduğu yerden uzakta
+    s.beacon = { x: Math.cos(a) * r, y: Math.sin(a) * r, r: r };
+  }
+  function createState(seed) {
+    seed = (seed >>> 0) || 1;
+    var v = Math.sqrt(C.GM / C.R0);
+    var s = {
+      seed: seed, rng: seed, t: 0, started: false,
+      x: C.R0, y: 0, vx: 0, vy: -v, burn: 0,
+      fuel: C.FUEL0, score: 0, status: 'playing', overReason: '',
+      beacon: null, events: []
+    };
+    placeBeacon(s);
+    return s;
+  }
+  function physics(s, dir, dt) {
+    var h = dt / C.SUB;
+    for (var i = 0; i < C.SUB; i++) {
+      var r2 = s.x * s.x + s.y * s.y, r = Math.sqrt(r2);
+      var g = C.GM / (r2 * r);
+      var ax = -s.x * g, ay = -s.y * g;
+      if (dir) {
+        var sp = Math.sqrt(s.vx * s.vx + s.vy * s.vy) || 1;
+        ax += dir * C.THRUST * s.vx / sp; ay += dir * C.THRUST * s.vy / sp;
+      }
+      s.vx += ax * h; s.vy += ay * h;
+      s.x += s.vx * h; s.y += s.vy * h;
+    }
+  }
+  function end(s, why) { s.status = 'over'; s.overReason = why; s.events.push('over'); }
+  function step(s, input, dt) {
+    if (s.status !== 'playing') return s;
+    var dir = 0;
+    if (input && input.action) dir += 1;
+    if (input && input.brake) dir -= 1;
+    if (dir && s.fuel <= 0) dir = 0;
+    if (dir) s.started = true;
+    if (dir && !s.burn) s.events.push('burn');
+    s.burn = dir;
+    s.t += dt;
+    physics(s, dir, dt);
+    if (s.started) {
+      s.fuel -= (C.DRAIN + (dir ? C.BURN : 0)) * dt;
+      if (s.fuel < 0) s.fuel = 0;
+    }
+    var b = s.beacon, dx = s.x - b.x, dy = s.y - b.y;
+    if (dx * dx + dy * dy < C.PICK * C.PICK) {
+      s.score += 1;
+      s.fuel = Math.min(C.FUEL0, s.fuel + Math.max(14, 32 - s.score * 1.2));
+      s.events.push('collect');
+      if (s.score >= C.WIN) { s.status = 'won'; s.overReason = C.WIN + ' işaret toplandı'; s.events.push('win'); return s; }
+      placeBeacon(s);
+    }
+    var r = Math.sqrt(s.x * s.x + s.y * s.y);
+    if (r < C.SUN_R + 3) end(s, 'Yıldıza düştün');
+    else if (r > C.R_MAX) end(s, 'Yörüngeden koptun: uzaya savruldun');
+    else if (s.started && s.fuel <= 0) end(s, 'Yakıt bitti');
+    return s;
+  }
+  // itkisiz gelecek yol (çizim için): n nokta, her biri 'every' adım arayla
+  function predict(s, n, every) {
+    var p = { x: s.x, y: s.y, vx: s.vx, vy: s.vy }, out = [];
+    for (var i = 0; i < n; i++) {
+      for (var k = 0; k < every; k++) physics(p, 0, 1 / 60);
+      var r = Math.sqrt(p.x * p.x + p.y * p.y);
+      out.push({ x: p.x, y: p.y });
+      if (r < C.SUN_R || r > C.R_MAX + 40) break;
+    }
+    return out;
+  }
+  var api = { createState: createState, step: step, predict: predict, C: C };
+  if (typeof module !== 'undefined') module.exports = api;
+  if (typeof window !== 'undefined') window.GameLogic = api;
+})();
+
+</script>
+<script>
+// Yörünge Avı — yalnızca çizim. state'i değiştirmez.
+(function () {
+  var stars = null;
+  function makeStars(w, h) {
+    var a = [], z = 12345;
+    for (var i = 0; i < 90; i++) {
+      z = (z * 1103515245 + 12345) & 0x7fffffff; var x = z % w;
+      z = (z * 1103515245 + 12345) & 0x7fffffff; var y = z % h;
+      a.push([x, y, (i % 3) + 1]);
+    }
+    return a;
+  }
+  function draw(ctx, s, view) {
+    var W = view.w, H = view.h, cx = W / 2, cy = H / 2 + 14, C = view.C;
+    if (!stars) stars = makeStars(W, H);
+    ctx.save();
+    if (view.shake > 0) ctx.translate((Math.random() - 0.5) * view.shake, (Math.random() - 0.5) * view.shake);
+    ctx.fillStyle = view.flash > 0 ? '#1a2440' : '#070a16';
+    ctx.fillRect(-10, -10, W + 20, H + 20);
+    for (var i = 0; i < stars.length; i++) {
+      ctx.fillStyle = 'rgba(200,210,255,' + (0.15 * stars[i][2]) + ')';
+      ctx.fillRect(stars[i][0], stars[i][1], 1.5, 1.5);
+    }
+    // sınır çemberi
+    ctx.strokeStyle = 'rgba(255,90,90,0.35)'; ctx.setLineDash([4, 6]); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(cx, cy, C.R_MAX, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    // yıldız
+    var g = ctx.createRadialGradient(cx, cy, 4, cx, cy, C.SUN_R * 2.2);
+    g.addColorStop(0, '#fff6c8'); g.addColorStop(0.45, '#ffb43c'); g.addColorStop(1, 'rgba(255,120,30,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, C.SUN_R * 2.2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ffd36a'; ctx.beginPath(); ctx.arc(cx, cy, C.SUN_R, 0, Math.PI * 2); ctx.fill();
+    // tahmini yol
+    var p = view.path || [];
+    ctx.fillStyle = 'rgba(120,200,255,0.55)';
+    for (i = 0; i < p.length; i++) ctx.fillRect(cx + p[i].x - 1, cy + p[i].y - 1, 2, 2);
+    // işaret
+    if (s.beacon && s.status === 'playing') {
+      var pul = 1 + 0.25 * Math.sin(s.t * 6);
+      ctx.strokeStyle = '#6dffb0'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(cx + s.beacon.x, cy + s.beacon.y, C.PICK * pul, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#6dffb0'; ctx.beginPath(); ctx.arc(cx + s.beacon.x, cy + s.beacon.y, 4, 0, Math.PI * 2); ctx.fill();
+    }
+    // iz
+    var tr = view.trail || [];
+    for (i = 0; i < tr.length; i++) {
+      ctx.fillStyle = 'rgba(255,255,255,' + (i / tr.length * 0.5) + ')';
+      ctx.fillRect(cx + tr[i].x - 1, cy + tr[i].y - 1, 2, 2);
+    }
+    // gemi
+    var ang = Math.atan2(s.vy, s.vx);
+    ctx.save(); ctx.translate(cx + s.x, cy + s.y); ctx.rotate(ang);
+    if (s.burn && s.status === 'playing') {
+      ctx.fillStyle = s.burn > 0 ? '#ff9a3c' : '#5cc8ff';
+      var fl = 8 + Math.random() * 6;
+      ctx.beginPath();
+      if (s.burn > 0) { ctx.moveTo(-6, -3); ctx.lineTo(-6 - fl, 0); ctx.lineTo(-6, 3); }
+      else { ctx.moveTo(8, -3); ctx.lineTo(8 + fl, 0); ctx.lineTo(8, 3); }
+      ctx.fill();
+    }
+    ctx.fillStyle = s.status === 'over' ? '#ff5a5a' : '#e8f0ff';
+    ctx.beginPath(); ctx.moveTo(9, 0); ctx.lineTo(-6, -5); ctx.lineTo(-3, 0); ctx.lineTo(-6, 5); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    // parçacıklar
+    var ps = view.particles || [];
+    for (i = 0; i < ps.length; i++) {
+      ctx.fillStyle = 'rgba(' + ps[i].c + ',' + Math.max(0, ps[i].life / 0.6) + ')';
+      ctx.fillRect(cx + ps[i].x - 1.5, cy + ps[i].y - 1.5, 3, 3);
+    }
+    ctx.restore();
+    // gösterge: skor, yakıt, rekor
+    ctx.fillStyle = '#e8f0ff'; ctx.font = 'bold 18px system-ui, sans-serif'; ctx.textAlign = 'left';
+    ctx.fillText('İşaret: ' + s.score + ' / ' + C.WIN, 12, 24);
+    ctx.textAlign = 'right'; ctx.font = '14px system-ui, sans-serif';
+    ctx.fillText('Rekor: ' + view.best + (view.muted ? '  · ses kapalı' : ''), W - 12, 22);
+    var fw = 150, fx = 12, fy = 34, fr = s.fuel / C.FUEL0;
+    ctx.strokeStyle = '#8aa0c8'; ctx.lineWidth = 1; ctx.strokeRect(fx, fy, fw, 9);
+    ctx.fillStyle = fr < 0.25 ? '#ff5a5a' : '#ffc94a'; ctx.fillRect(fx + 1, fy + 1, (fw - 2) * fr, 7);
+    ctx.textAlign = 'left'; ctx.fillStyle = '#8aa0c8'; ctx.font = '12px system-ui, sans-serif';
+    ctx.fillText('yakıt', fx + fw + 6, fy + 9);
+    if (!s.started && s.status === 'playing') {
+      ctx.textAlign = 'center'; ctx.fillStyle = '#cfe0ff'; ctx.font = '15px system-ui, sans-serif';
+      ctx.fillText('Boşluk/↑: hızlan · ↓: yavaşla — yeşil işarete değ', W / 2, H - 16);
+    }
+    if (s.status !== 'playing') {
+      ctx.fillStyle = 'rgba(5,8,18,0.72)'; ctx.fillRect(0, H / 2 - 50, W, 100);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = s.status === 'won' ? '#6dffb0' : '#ff7a7a'; ctx.font = 'bold 22px system-ui, sans-serif';
+      ctx.fillText((s.status === 'won' ? 'Kazandın: ' : '') + s.overReason, W / 2, H / 2 - 12);
+      ctx.fillStyle = '#e8f0ff'; ctx.font = '15px system-ui, sans-serif';
+      ctx.fillText('Skor ' + s.score + ' · R / Boşluk / tıkla: yeniden', W / 2, H / 2 + 20);
+    }
+  }
+  var api = { draw: draw };
+  if (typeof module !== 'undefined') module.exports = api;
+  if (typeof window !== 'undefined') window.GameRender = api;
+})();
+
+</script>
+<script>
+// Yörünge Avı — döngü, girdi, ses.
+(function () {
+  var DT = 1 / 60, KEY_BEST = 'yorunge-avi-rekor';
+  function bootstrap() {
+    var L = window.GameLogic, R = window.GameRender;
+    var canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
+    var input = { action: false, brake: false };
+    var seed = 1 + Math.floor(Math.random() * 1e9);
+    var state = L.createState(seed);
+    var view = { w: canvas.width, h: canvas.height, C: L.C, best: 0, muted: false, shake: 0, flash: 0, particles: [], trail: [], path: [] };
+    var overAt = 0, clock = 0;
+    try { view.best = parseInt(localStorage.getItem(KEY_BEST), 10) || 0; } catch (e) { view.best = 0; }
+
+    var ac = null, burnOsc = null;
+    function audio() {
+      if (ac || view.muted) return ac;
+      try { var A = window.AudioContext || window.webkitAudioContext; if (A) ac = new A(); } catch (e) { ac = null; }
+      return ac;
+    }
+    function tone(f, d, type, vol) {
+      if (view.muted || !ac) return;
+      try {
+        var o = ac.createOscillator(), g = ac.createGain();
+        o.type = type || 'sine'; o.frequency.value = f; g.gain.value = vol || 0.08;
+        g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + d);
+        o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + d);
+      } catch (e) {}
+    }
+    function burst(x, y, n, c) {
+      for (var i = 0; i < n; i++) {
+        var a = Math.random() * Math.PI * 2, v = 40 + Math.random() * 120;
+        view.particles.push({ x: x, y: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.6, c: c });
+      }
+    }
+    function restart() {
+      seed = (seed + 1) >>> 0; state = L.createState(seed);
+      view.particles.length = 0; view.trail.length = 0; view.shake = 0;
+      input.action = input.brake = false;
+    }
+    function saveBest() {
+      if (state.score > view.best) { view.best = state.score; try { localStorage.setItem(KEY_BEST, String(view.best)); } catch (e) {} }
+    }
+    function handleEvents() {
+      for (var i = 0; i < state.events.length; i++) {
+        var e = state.events[i];
+        if (e === 'collect') { burst(state.x, state.y, 18, '109,255,176'); view.flash = 0.12; tone(660 + state.score * 30, 0.18, 'triangle', 0.1); }
+        else if (e === 'burn') tone(140, 0.08, 'square', 0.03);
+        else if (e === 'over') { burst(state.x, state.y, 30, '255,120,90'); view.shake = 8; tone(110, 0.4, 'sawtooth', 0.09); saveBest(); overAt = clock; }
+        else if (e === 'win') { burst(state.x, state.y, 40, '255,230,120'); tone(880, 0.5, 'triangle', 0.1); saveBest(); overAt = clock; }
+      }
+      state.events.length = 0;
+    }
+    var GAME_KEYS = { ' ': 1, ArrowUp: 1, ArrowDown: 1, w: 1, W: 1, s: 1, S: 1, Shift: 1 };
+    function tryRestart() { if (state.status !== 'playing' && clock - overAt > 0.25) { restart(); return true; } return false; }
+    window.addEventListener('keydown', function (e) {
+      audio();
+      if (GAME_KEYS[e.key] || e.key === 'r' || e.key === 'R') { if (e.preventDefault) e.preventDefault(); }
+      if (e.key === 'm' || e.key === 'M') { view.muted = !view.muted; return; }
+      if (e.key === 'r' || e.key === 'R' || e.code === 'KeyR') { if (state.status !== 'playing') restart(); return; }
+      if (state.status !== 'playing') { if (e.key === ' ' && !e.repeat) tryRestart(); return; }
+      if (e.key === ' ' || e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') input.action = true;
+      if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S' || e.key === 'Shift') input.brake = true;
+    });
+    window.addEventListener('keyup', function (e) {
+      if (e.key === ' ' || e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') input.action = false;
+      if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S' || e.key === 'Shift') input.brake = false;
+    });
+    // dokunma/tıklama: ekranın sağ yarısı hızlan, sol yarısı yavaşla
+    canvas.addEventListener('pointerdown', function (e) {
+      audio();
+      if (e.preventDefault) e.preventDefault();
+      if (tryRestart()) return;
+      var r = canvas.getBoundingClientRect(), x = (e.clientX - r.left) / r.width;
+      if (x >= 0.5) input.action = true; else input.brake = true;
+    });
+    function release() { input.action = false; input.brake = false; }
+    canvas.addEventListener('pointerup', release);
+    canvas.addEventListener('pointerleave', release);
+
+    var acc = 0, last = null, frame = 0;
+    function loop(ts) {
+      if (last === null) last = ts;
+      var el = Math.min(0.25, (ts - last) / 1000); last = ts; acc += el; clock += el;
+      var n = 0;
+      while (acc >= DT && n < 5) {
+        L.step(state, input, DT); handleEvents();
+        acc -= DT; n++;
+        if (state.status === 'playing' && (frame++ % 3 === 0)) { view.trail.push({ x: state.x, y: state.y }); if (view.trail.length > 40) view.trail.shift(); }
+        for (var i = view.particles.length - 1; i >= 0; i--) {
+          var p = view.particles[i]; p.x += p.vx * DT; p.y += p.vy * DT; p.life -= DT;
+          if (p.life <= 0) view.particles.splice(i, 1);
+        }
+        if (view.shake > 0) view.shake = Math.max(0, view.shake - 40 * DT);
+        if (view.flash > 0) view.flash -= DT;
+      }
+      if (n >= 5) acc = 0;
+      view.path = state.status === 'playing' ? L.predict(state, 60, 6) : [];
+      R.draw(ctx, state, view);
+      window.requestAnimationFrame(loop);
+    }
+    window.requestAnimationFrame(loop);
+    var api = { getState: function () { return state; }, restart: restart };
+    if (window.GameMain) window.GameMain.api = api;
+    return api;
+  }
+  if (typeof window !== 'undefined') {
+    window.GameMain = { bootstrap: bootstrap };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootstrap); else bootstrap();
+  }
+  if (typeof module !== 'undefined') module.exports = { bootstrap: bootstrap };
+})();
+
+</script>
+</body></html>
