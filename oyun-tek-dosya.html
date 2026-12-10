@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kanal Payı</title>
+<style>
+html,body{margin:0;background:#17130c;color:#e8dcc0;font-family:system-ui,sans-serif;text-align:center}
+canvas{display:block;margin:8px auto;max-width:100%;height:auto;touch-action:none;background:#17130c}
+p{margin:4px 8px;font-size:14px}
+</style></head><body>
+<canvas id="c" width="480" height="440"></canvas>
+<p>Oklar/WASD: imleç · 1/2 veya Tab: kanal/tarla · Boşluk: yerleştir · E/Backspace: kaldır · R: yeniden · M: ses</p>
+<script>
+// Kanal Payı — saf oyun mantığı (DOM yok).
+var W = 10, H = 7, SPRING_X = 0, SPRING_Y = 3;
+var EMPTY = 0, ROCK = 1, CANAL = 2, FIELD = 3, SPRING = 4;
+var COST = { 2: 3, 3: 6 };
+var SEASON_LEN = 20, SEASONS = 10, LEAK = 0.25, YIELD = 0.6, START_COINS = 20;
+
+function mulberry32(a) {
+  return function () {
+    a = (a + 0x6D2B79F5) | 0;
+    var t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function baseFlow(season) { return 6 - 0.4 * Math.max(0, season - 3); }
+function taxFor(season) { return 6 + 5 * season; }
+
+function createState(seed) {
+  seed = (seed >>> 0) || 1;
+  var rnd = mulberry32(seed), grid = [], i;
+  for (i = 0; i < W * H; i++) grid.push(EMPTY);
+  grid[SPRING_Y * W + SPRING_X] = SPRING;
+  var placed = 0, guard = 0;
+  while (placed < 9 && guard < 500) {
+    guard++;
+    var x = 1 + Math.floor(rnd() * (W - 1)), y = Math.floor(rnd() * H);
+    if (x <= 2 && Math.abs(y - SPRING_Y) <= 1) continue;
+    if (grid[y * W + x] !== EMPTY) continue;
+    grid[y * W + x] = ROCK; placed++;
+  }
+  var s = {
+    seed: seed, W: W, H: H, grid: grid, cx: 1, cy: SPRING_Y, tool: CANAL,
+    coins: START_COINS, harvest: 0, score: 0, season: 1, seasonT: 0, started: false,
+    status: 'playing', overReason: '', events: [], water: null, lastPaid: 0
+  };
+  s.water = computeWater(s);
+  return s;
+}
+
+function computeWater(s) {
+  var wet = [], i, q = [SPRING_Y * W + SPRING_X], canals = 0, fields = 0, wetField = [];
+  for (i = 0; i < W * H; i++) { wet.push(false); wetField.push(false); }
+  wet[q[0]] = true;
+  while (q.length) {
+    var c = q.shift(), x = c % W, y = (c - x) / W;
+    var nb = [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]];
+    for (var k = 0; k < 4; k++) {
+      var nx = nb[k][0], ny = nb[k][1];
+      if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+      var n = ny * W + nx;
+      if (s.grid[n] === CANAL && !wet[n]) { wet[n] = true; canals++; q.push(n); }
+      else if (s.grid[n] === FIELD && !wetField[n]) { wetField[n] = true; fields++; }
+    }
+  }
+  var flow = Math.max(0, baseFlow(s.season) - LEAK * canals);
+  var share = fields ? Math.min(1, flow / fields) : 1;
+  return { wet: wet, wetField: wetField, canals: canals, fields: fields, flow: flow, share: share };
+}
+
+function place(s, idx, tool) {
+  var g = s.grid[idx];
+  if (g !== EMPTY) { s.events.push('nope'); return; } // dolu kare: önce E ile kaldır
+  if (s.coins < COST[tool]) { s.events.push('poor'); return; }
+  s.coins -= COST[tool];
+  s.grid[idx] = tool;
+  s.started = true;
+  s.events.push(tool === CANAL ? 'canal' : 'field');
+  s.water = computeWater(s);
+}
+
+function step(s, input, dt) {
+  s.events = [];
+  input = input || {};
+  if (s.status !== 'playing') {
+    if (input.restart || input.action || input.tap) {
+      var n = createState((s.seed * 1103515245 + 12345) >>> 0);
+      for (var k in n) s[k] = n[k];
+      s.events = ['restart'];
+    }
+    return s;
+  }
+  if (input.restart) { var r = createState(s.seed); for (var k2 in r) s[k2] = r[k2]; s.events = ['restart']; return s; }
+  if (input.left) s.cx = Math.max(0, s.cx - 1);
+  if (input.right) s.cx = Math.min(W - 1, s.cx + 1);
+  if (input.up) s.cy = Math.max(0, s.cy - 1);
+  if (input.down) s.cy = Math.min(H - 1, s.cy + 1);
+  if (input.tool1) s.tool = CANAL;
+  if (input.tool2) s.tool = FIELD;
+  if (input.toggle) s.tool = s.tool === CANAL ? FIELD : CANAL;
+  if (input.remove) {
+    var ri = s.cy * W + s.cx;
+    if (s.grid[ri] === CANAL || s.grid[ri] === FIELD) { s.grid[ri] = EMPTY; s.events.push('remove'); s.water = computeWater(s); }
+  }
+  if (input.tap) {
+    if (input.tap.tool) s.tool = input.tap.tool;
+    else if (input.tap.x >= 0 && input.tap.x < W && input.tap.y >= 0 && input.tap.y < H) {
+      s.cx = input.tap.x; s.cy = input.tap.y; place(s, s.cy * W + s.cx, s.tool);
+    }
+  }
+  if (input.action) place(s, s.cy * W + s.cx, s.tool);
+  if (!s.started) return s;
+
+  var w = s.water, gain = w.fields * YIELD * w.share * dt;
+  s.coins += gain; s.harvest += gain;
+  s.seasonT += dt;
+  if (s.seasonT >= SEASON_LEN) {
+    var tax = taxFor(s.season);
+    if (s.coins + 1e-9 < tax) {
+      s.status = 'over';
+      s.overReason = 'Vergi ödenemedi: ' + tax + ' akçe lazımdı, ' + Math.floor(s.coins) + ' vardı';
+      s.events.push('lose');
+    } else {
+      s.coins -= tax; s.lastPaid = tax;
+      s.seasonT = 0;
+      if (s.season >= SEASONS) { s.status = 'won'; s.events.push('win'); }
+      else { s.season++; s.water = computeWater(s); s.events.push('tax'); }
+    }
+  }
+  s.score = Math.floor(s.harvest) + (s.status === 'won' ? Math.floor(s.coins) : 0);
+  return s;
+}
+
+var GameConst = { W: W, H: H, EMPTY: EMPTY, ROCK: ROCK, CANAL: CANAL, FIELD: FIELD, SPRING: SPRING, COST: COST,
+  SEASON_LEN: SEASON_LEN, SEASONS: SEASONS, LEAK: LEAK, YIELD: YIELD, baseFlow: baseFlow, taxFor: taxFor };
+if (typeof module !== 'undefined') module.exports = { createState: createState, step: step, computeWater: computeWater, C: GameConst };
+if (typeof window !== 'undefined') window.GameLogic = { createState: createState, step: step, computeWater: computeWater, C: GameConst };
+
+</script>
+<script>
+// Kanal Payı — yalnızca çizim.
+function draw(ctx, s, view) {
+  var T = view.tile, OY = view.oy, VW = view.w, VH = view.h, W = s.W, H = s.H, w = s.water;
+  ctx.save();
+  if (view.shake > 0) ctx.translate((view.shake * 37 % 1 - 0.5) * 8, (view.shake * 53 % 1 - 0.5) * 8);
+  ctx.fillStyle = '#17130c'; ctx.fillRect(0, 0, VW, VH);
+  for (var y = 0; y < H; y++) for (var x = 0; x < W; x++) {
+    var i = y * W + x, g = s.grid[i], px = x * T, py = OY + y * T;
+    ctx.fillStyle = (x + y) % 2 ? '#3b3020' : '#41352a'; ctx.fillRect(px, py, T, T);
+    if (g === 1) { ctx.fillStyle = '#6c6a66'; ctx.beginPath(); ctx.arc(px + T / 2, py + T / 2, T * 0.38, 0, 7); ctx.fill(); ctx.fillStyle = '#86837d'; ctx.fillRect(px + 14, py + 14, 10, 6); }
+    else if (g === 4) { ctx.fillStyle = '#2f8fd8'; ctx.fillRect(px + 4, py + 4, T - 8, T - 8); ctx.fillStyle = '#9fd6ff'; ctx.fillRect(px + 12, py + 12, 10, 6); }
+    else if (g === 2) {
+      ctx.fillStyle = w.wet[i] ? '#3a9be0' : '#5a4a32';
+      ctx.fillRect(px + 16, py + 16, 16, 16);
+      var nb = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      for (var k = 0; k < 4; k++) {
+        var nx = x + nb[k][0], ny = y + nb[k][1];
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        var ng = s.grid[ny * W + nx];
+        if (ng === 2 || ng === 4) ctx.fillRect(px + 16 + nb[k][0] * 16, py + 16 + nb[k][1] * 16, 16, 16);
+      }
+    } else if (g === 3) {
+      var wet = w.wetField[i];
+      ctx.fillStyle = wet ? (w.share >= 0.999 ? '#5fbf3f' : '#b8b23a') : '#7a6a3e';
+      ctx.fillRect(px + 5, py + 5, T - 10, T - 10);
+      ctx.fillStyle = wet ? '#2f7a22' : '#5a4c2a';
+      for (var r = 0; r < 3; r++) ctx.fillRect(px + 9, py + 11 + r * 11, T - 18, 3);
+    }
+  }
+  // imleç
+  ctx.strokeStyle = s.tool === 2 ? '#7fd0ff' : '#c8f07a'; ctx.lineWidth = 3;
+  ctx.strokeRect(s.cx * T + 2, OY + s.cy * T + 2, T - 4, T - 4);
+  // parçacıklar
+  var ps = view.particles || [];
+  for (var p = 0; p < ps.length; p++) { ctx.globalAlpha = Math.max(0, ps[p].life * 2); ctx.fillStyle = ps[p].c; ctx.fillRect(ps[p].x - 2, ps[p].y - 2, 4, 4); }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+
+  // HUD
+  ctx.fillStyle = '#e8dcc0'; ctx.font = 'bold 17px system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText('Akçe ' + Math.floor(s.coins) + '   Sezon ' + s.season + '/10   Vergi ' + (6 + 5 * s.season), 8, 16);
+  ctx.font = '14px system-ui, sans-serif';
+  ctx.fillText('Su ' + w.flow.toFixed(1) + ' / tarla ' + w.fields + ' → verim %' + Math.round(w.share * 100) + '   Skor ' + s.score + '   En iyi ' + view.best, 8, 40);
+  // sezon çubuğu
+  ctx.fillStyle = '#2a2419'; ctx.fillRect(330, 8, 142, 14);
+  ctx.fillStyle = '#d9a441'; ctx.fillRect(330, 8, 142 * Math.min(1, s.seasonT / 20), 14);
+  // araç çubuğu
+  var by = OY + H * T;
+  ctx.fillStyle = s.tool === 2 ? '#3a9be0' : '#3a3226'; ctx.fillRect(4, by + 6, VW / 2 - 8, 36);
+  ctx.fillStyle = s.tool === 3 ? '#5fbf3f' : '#3a3226'; ctx.fillRect(VW / 2 + 4, by + 6, VW / 2 - 8, 36);
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = 'bold 15px system-ui, sans-serif';
+  ctx.fillText('1 Kanal (3 akçe)', VW / 4, by + 24);
+  ctx.fillText('2 Tarla (6 akçe)', VW * 3 / 4, by + 24);
+  if (view.muted) { ctx.textAlign = 'right'; ctx.font = '12px system-ui, sans-serif'; ctx.fillText('ses kapalı', VW - 6, 40); }
+
+  if (!s.started && s.status === 'playing') {
+    ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, OY + 2 * T + 8, VW, 40);
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = 'bold 16px system-ui, sans-serif';
+    ctx.fillText('Kaynaktan kanal çek, yanına tarla kur. Boşluk: yerleştir', VW / 2, OY + 2 * T + 28);
+  }
+  if (s.status !== 'playing') {
+    ctx.fillStyle = 'rgba(0,0,0,0.72)'; ctx.fillRect(0, VH / 2 - 60, VW, 120);
+    ctx.textAlign = 'center'; ctx.fillStyle = s.status === 'won' ? '#9be07a' : '#ff8a6a';
+    ctx.font = 'bold 26px system-ui, sans-serif';
+    ctx.fillText(s.status === 'won' ? '10 sezon dayandın!' : 'Köy dağıldı', VW / 2, VH / 2 - 28);
+    ctx.fillStyle = '#fff'; ctx.font = '15px system-ui, sans-serif';
+    ctx.fillText(s.status === 'over' ? s.overReason : 'Skor ' + s.score, VW / 2, VH / 2 + 4);
+    ctx.fillText('R / Boşluk / tıkla: yeniden', VW / 2, VH / 2 + 32);
+  }
+}
+if (typeof module !== 'undefined') module.exports = { draw: draw };
+if (typeof window !== 'undefined') window.GameRender = { draw: draw };
+
+</script>
+<script>
+// Kanal Payı — döngü, girdi, ses.
+function bootstrap() {
+  var DT = 1 / 60, TILE = 48, OY = 56, VW = 480, VH = 440;
+  var canvas = document.getElementById('c');
+  var ctx = canvas.getContext('2d');
+  var L = window.GameLogic, R = window.GameRender;
+  var state = L.createState((Date.now() & 0x7fffffff) || 7);
+  var best = 0, muted = false, actx = null;
+  try { best = parseInt(localStorage.getItem('kanal-payi-best'), 10) || 0; } catch (e) { best = 0; }
+  var KEYS = ['left', 'right', 'up', 'down', 'action', 'restart', 'tool1', 'tool2', 'toggle', 'remove'];
+  var held = {};
+  KEYS.forEach(function (k) { held[k] = false; });
+  var queue = []; // her adımda tek tuş işlenir, hızlı basışlar kaybolmaz
+  var tap = null, shake = 0, particles = [];
+  var view = { tile: TILE, ox: 0, oy: OY, w: VW, h: VH, shake: 0, particles: particles, best: 0, muted: false };
+
+  function initAudio() {
+    if (actx) return;
+    try { var AC = window.AudioContext || window.webkitAudioContext; if (AC) actx = new AC(); } catch (e) { actx = null; }
+  }
+  function beep(freq, dur, type, vol) {
+    if (muted || !actx) return;
+    try {
+      var o = actx.createOscillator(), g = actx.createGain();
+      o.type = type || 'square'; o.frequency.value = freq;
+      g.gain.value = vol || 0.05;
+      o.connect(g); g.connect(actx.destination);
+      o.start(); g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + dur);
+      o.stop(actx.currentTime + dur);
+    } catch (e) { /* sessiz devam */ }
+  }
+  function burst(cx, cy, color, n) {
+    for (var i = 0; i < n; i++) {
+      var a = i * 2.4 + cx, sp = 40 + (i * 37) % 90;
+      particles.push({ x: cx, y: cy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 30, life: 0.5, c: color });
+    }
+  }
+  function handle(evs) {
+    for (var i = 0; i < evs.length; i++) {
+      var e = evs[i], px = state.cx * TILE + TILE / 2, py = OY + state.cy * TILE + TILE / 2;
+      if (e === 'canal') { beep(420, 0.08, 'triangle'); burst(px, py, '#6ab8ff', 8); }
+      else if (e === 'field') { beep(560, 0.1, 'square'); burst(px, py, '#7ad35a', 10); }
+      else if (e === 'remove') beep(200, 0.08, 'square');
+      else if (e === 'nope' || e === 'poor') { beep(120, 0.06, 'sawtooth'); shake = 0.08; }
+      else if (e === 'tax') { beep(740, 0.2, 'sine'); burst(VW / 2, 16, '#d9a441', 14); }
+      else if (e === 'lose') { beep(90, 0.4, 'sawtooth'); shake = 0.2; }
+      else if (e === 'win') beep(880, 0.4, 'sine');
+    }
+  }
+  function keyName(e) {
+    var k = String(e.key || '').toLowerCase();
+    if (k === 'arrowleft' || k === 'a') return 'left';
+    if (k === 'arrowright' || k === 'd') return 'right';
+    if (k === 'arrowup' || k === 'w') return 'up';
+    if (k === 'arrowdown' || k === 's') return 'down';
+    if (k === ' ' || k === 'spacebar' || k === 'enter' || k === 'x') return 'action';
+    if (k === 'r') return 'restart';
+    if (k === '1') return 'tool1';
+    if (k === '2') return 'tool2';
+    if (k === 'tab' || k === 'q') return 'toggle';
+    if (k === 'backspace' || k === 'delete' || k === 'e') return 'remove';
+    if (k === 'm') return 'mute';
+    return null;
+  }
+  window.addEventListener('keydown', function (e) {
+    var n = keyName(e);
+    if (!n) return;
+    if (e.preventDefault) e.preventDefault();
+    initAudio();
+    if (n === 'mute') { muted = !muted; return; }
+    held[n] = true; if (queue.length < 12) queue.push(n);
+  });
+  window.addEventListener('keyup', function (e) {
+    var n = keyName(e);
+    if (n && n !== 'mute') held[n] = false;
+  });
+  canvas.addEventListener('pointerdown', function (e) {
+    initAudio();
+    var r = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0, width: VW, height: VH };
+    var x = (e.clientX - r.left) * VW / (r.width || VW), y = (e.clientY - r.top) * VH / (r.height || VH);
+    var ty = Math.floor((y - OY) / TILE);
+    if (state.status !== 'playing') tap = { x: -1, y: -1 };
+    else if (ty >= state.H) tap = { tool: x < VW / 2 ? 2 : 3 };
+    else if (ty >= 0) tap = { x: Math.floor(x / TILE), y: ty };
+    else tap = null;
+  });
+
+  var acc = 0, last = null;
+  function frame(ts) {
+    if (last === null) last = ts;
+    acc += Math.min(0.25, (ts - last) / 1000); last = ts;
+    var n = 0;
+    while (acc >= DT && n < 5) {
+      var inp = { tap: tap };
+      if (queue.length) inp[queue.shift()] = true;
+      L.step(state, inp, DT);
+      tap = null;
+      handle(state.events);
+      acc -= DT; n++;
+    }
+    if (n === 5) acc = 0;
+    if (state.score > best) {
+      best = state.score;
+      try { localStorage.setItem('kanal-payi-best', String(best)); } catch (e) { /* kayıt yok */ }
+    }
+    for (var i = particles.length - 1; i >= 0; i--) {
+      var p = particles[i]; p.x += p.vx * DT * n; p.y += p.vy * DT * n; p.vy += 200 * DT * n; p.life -= DT * n;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+    shake = Math.max(0, shake - DT * n);
+    view.shake = shake; view.best = best; view.muted = muted;
+    R.draw(ctx, state, view);
+    window.requestAnimationFrame(frame);
+  }
+  window.requestAnimationFrame(frame);
+  return { getState: function () { return state; } };
+}
+if (typeof window !== 'undefined') {
+  window.GameMain = { bootstrap: bootstrap };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootstrap); else bootstrap();
+}
+if (typeof module !== 'undefined') module.exports = { bootstrap: bootstrap };
+
+</script>
+</body></html>
