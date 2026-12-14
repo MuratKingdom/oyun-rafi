@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rüzgâr Katı</title>
+<style>
+  html, body { margin: 0; background: #10182b; color: #dfe7f2; font-family: system-ui, sans-serif; }
+  main { display: flex; flex-direction: column; align-items: center; padding: 12px; }
+  canvas { width: 100%; max-width: 800px; height: auto; background: #1d2b4a; touch-action: none; border-radius: 6px; }
+  p { margin: 8px 0 0; font-size: 14px; opacity: 0.8; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <canvas id="game" width="800" height="500"></canvas>
+  <p>Boşluk/↑/W ya da basılı tut: ısıt · bırak: soğu · R: yeniden · M: ses</p>
+</main>
+<script>/* logic.js */
+// Rüzgâr Katı — saf oyun mantığı (DOM yok).
+// Balonu yalnızca dikeyde kontrol edersin (brülör); yatay hareketi bulunduğun
+// katmanın rüzgârı belirler. Doğru katmanı seçip hedef alana yavaşça in.
+var W = 800, H = 500, GROUND = 460, CEIL = 40;
+var BANDS = 5, BAND_H = (GROUND - CEIL) / BANDS;
+var CRASH_VY = 45, WIN_PADS = 8, EDGE = 24, FUEL_MAX = 100;
+
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    var t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+// PRNG durumu state.rng içinde sayı olarak tutulur (deterministik, kalıntısız).
+function rand(state) {
+  var r = mulberry32(state.rng)();
+  state.rng = (state.rng + 0x6D2B79F5) | 0;
+  return r;
+}
+
+function rollWinds(state) {
+  var maxW = Math.min(40, 22 + state.level * 3), winds = [], i;
+  for (i = 0; i < BANDS; i++) {
+    var m = 12 + rand(state) * (maxW - 12);
+    winds.push(Math.round((rand(state) < 0.5 ? -m : m) * 10) / 10);
+  }
+  // Her iki yönde en az bir katman olsun: her hedef ulaşılabilir kalır.
+  var hasPos = winds.some(function (w) { return w > 0; });
+  var hasNeg = winds.some(function (w) { return w < 0; });
+  if (!hasPos) winds[Math.floor(rand(state) * BANDS)] *= -1;
+  if (!hasNeg) {
+    var k = Math.floor(rand(state) * BANDS);
+    if (winds.filter(function (w) { return w > 0; }).length === 1 && winds[k] > 0) k = (k + 1) % BANDS;
+    winds[k] = -Math.abs(winds[k]);
+  }
+  // Yere en yakın katman daha sakin: iniş yapılabilir kalsın.
+  winds[BANDS - 1] = Math.round(winds[BANDS - 1] * 5) / 10;
+  state.winds = winds;
+}
+
+function placePad(state) {
+  state.padW = Math.max(46, 110 - state.level * 7);
+  var x, tries = 0;
+  do {
+    x = 80 + rand(state) * (W - 160);
+    tries++;
+  } while (Math.abs(x - state.x) < 220 && tries < 50);
+  state.padX = Math.round(x);
+}
+
+function createState(seed) {
+  var s = {
+    seed: seed >>> 0, rng: (seed >>> 0) || 1,
+    x: W / 2, y: GROUND, vx: 0, vy: 0, heat: 0, burning: false,
+    onGround: true, fuel: FUEL_MAX, level: 0, pads: 0, score: 0,
+    status: 'playing', overReason: '', t: 0, lastLandVy: 0, events: []
+  };
+  rollWinds(s);
+  placePad(s);
+  return s;
+}
+
+function bandAt(y) {
+  var b = Math.floor((y - CEIL) / BAND_H);
+  return Math.max(0, Math.min(BANDS - 1, b));
+}
+
+function step(state, input, dt) {
+  input = input || {};
+  if (state.status !== 'playing') return state;
+  state.t += dt;
+  var burn = !!input.action && state.fuel > 0;
+  state.burning = burn;
+  if (burn) {
+    state.heat = Math.min(1, state.heat + 0.6 * dt);
+    state.fuel = Math.max(0, state.fuel - 3.5 * dt);
+  } else {
+    state.heat = Math.max(0, state.heat - 0.25 * dt);
+  }
+  var ay = 120 * (0.5 - state.heat); // pozitif = aşağı
+  if (state.onGround) {
+    if (ay < 0) { state.onGround = false; state.vy = -5; state.y = GROUND - 0.5; state.events.push('lift'); }
+    else {
+      if (state.fuel <= 0 && !onPad(state)) return over(state, 'Yakıt bitti, hedefin dışında karada kaldın');
+      return state;
+    }
+  }
+  state.vy += ay * dt;
+  state.vy -= state.vy * 0.8 * dt;
+  var wind = state.winds[bandAt(state.y)];
+  state.vx += (wind - state.vx) * 1.5 * dt;
+  state.x += state.vx * dt;
+  state.y += state.vy * dt;
+  if (state.y < CEIL) { state.y = CEIL; if (state.vy < 0) state.vy = 0; }
+  // Kenarlarda yamaç: balon yamaca yaslanır, yatay hız sıfırlanır.
+  if (state.x < EDGE) { state.x = EDGE; state.vx = 0; }
+  if (state.x > W - EDGE) { state.x = W - EDGE; state.vx = 0; }
+  if (state.y >= GROUND) {
+    state.y = GROUND;
+    state.lastLandVy = state.vy;
+    if (state.vy > CRASH_VY) {
+      state.events.push('crash');
+      return over(state, (state.fuel <= 0 ? 'Yakıt bitti, balon düştü — ' : 'Sert indin — ') + Math.round(state.vy) + ' > ' + CRASH_VY + ' px/s');
+    }
+    state.vy = 0; state.vx = 0; state.onGround = true;
+    if (onPad(state)) {
+      var dx = Math.abs(state.x - state.padX), half = state.padW / 2;
+      var bonus = Math.round(50 * (1 - dx / half));
+      state.score += 100 + bonus;
+      state.pads += 1;
+      state.level += 1;
+      state.events.push('pad');
+      if (state.pads >= WIN_PADS) { state.status = 'won'; state.events.push('won'); return state; }
+      state.fuel = FUEL_MAX; // hedefte ikmal: depo dolar
+      rollWinds(state);
+      placePad(state);
+    } else {
+      state.events.push('land');
+    }
+  }
+  return state;
+}
+
+function onPad(state) { return Math.abs(state.x - state.padX) <= state.padW / 2; }
+function over(state, reason) {
+  state.status = 'over'; state.overReason = reason; state.events.push('over');
+  return state;
+}
+
+var CONST = { W: W, H: H, GROUND: GROUND, CEIL: CEIL, BANDS: BANDS, BAND_H: BAND_H, CRASH_VY: CRASH_VY, WIN_PADS: WIN_PADS, FUEL_MAX: FUEL_MAX };
+if (typeof module !== 'undefined') module.exports = { createState, step, bandAt, CONST };
+if (typeof window !== 'undefined') window.GameLogic = { createState, step, bandAt, CONST };
+
+</script>
+<script>/* render.js */
+// Rüzgâr Katı — yalnızca çizim. State'i değiştirmez.
+function draw(ctx, state, view) {
+  view = view || {};
+  var L = (typeof window !== 'undefined' && window.GameLogic) ? window.GameLogic : require('./logic.js');
+  var C = L.CONST, W = C.W, H = C.H, i;
+  ctx.save();
+  if (view.shake) ctx.translate(view.shake.x, view.shake.y);
+  // Gökyüzü
+  var g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#1d2b4a'); g.addColorStop(1, '#5d7fa8');
+  ctx.fillStyle = g; ctx.fillRect(-20, -20, W + 40, H + 40);
+  // Rüzgâr katmanları
+  var cur = L.bandAt(state.y);
+  for (i = 0; i < C.BANDS; i++) {
+    var y0 = C.CEIL + i * C.BAND_H, w = state.winds[i];
+    ctx.fillStyle = (i % 2 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.05)');
+    if (i === cur && !state.onGround) ctx.fillStyle = 'rgba(255,230,150,0.08)';
+    ctx.fillRect(0, y0, W, C.BAND_H);
+    // Akan çizgiler: hız ve yön rüzgârı gösterir
+    ctx.strokeStyle = w > 0 ? 'rgba(170,220,255,0.35)' : 'rgba(255,190,160,0.35)';
+    ctx.lineWidth = 2;
+    for (var k = 0; k < 7; k++) {
+      var off = ((state.t * w * 2 + k * 131 + i * 57) % (W + 80) + W + 80) % (W + 80) - 40;
+      var yy = y0 + 14 + ((k * 23 + i * 11) % (C.BAND_H - 28));
+      var len = 10 + Math.abs(w) * 0.8;
+      ctx.beginPath(); ctx.moveTo(off, yy); ctx.lineTo(off - Math.sign(w) * len, yy); ctx.stroke();
+    }
+    // Katman etiketi: ok + hız
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.font = '13px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText((w > 0 ? '→ ' : '← ') + Math.abs(Math.round(w)), 30, y0 + 18);
+  }
+  // Yamaçlar
+  ctx.fillStyle = '#3b4a3a';
+  ctx.fillRect(0, C.CEIL, 22, H); ctx.fillRect(W - 22, C.CEIL, 22, H);
+  // Zemin
+  ctx.fillStyle = '#4c6b3c'; ctx.fillRect(-20, C.GROUND, W + 40, H - C.GROUND + 20);
+  // Hedef alanı
+  var pl = state.padX - state.padW / 2;
+  ctx.fillStyle = view.padFlash ? '#fff7b0' : '#7ee081';
+  ctx.fillRect(pl, C.GROUND - 2, state.padW, 8);
+  ctx.fillStyle = 'rgba(126,224,129,0.18)';
+  ctx.fillRect(pl, C.CEIL, state.padW, C.GROUND - C.CEIL);
+  ctx.fillStyle = '#e9f7e0'; ctx.fillRect(state.padX - 1, C.GROUND - 18, 2, 16);
+  // Balon
+  var bx = state.x, by = state.y;
+  var hue = 10 + state.heat * 25;
+  ctx.strokeStyle = '#3a2a1a'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(bx - 7, by - 10); ctx.lineTo(bx - 14, by - 30); ctx.moveTo(bx + 7, by - 10); ctx.lineTo(bx + 14, by - 30); ctx.stroke();
+  ctx.fillStyle = 'hsl(' + hue + ',75%,' + (45 + state.heat * 15) + '%)';
+  ctx.beginPath(); ctx.arc(bx, by - 52, 26, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.25)';
+  ctx.fillRect(bx - 4, by - 77, 8, 50);
+  ctx.fillStyle = '#8a5a2b'; ctx.fillRect(bx - 8, by - 10, 16, 10);
+  if (state.burning) {
+    ctx.fillStyle = 'rgba(255,200,60,0.9)';
+    ctx.beginPath(); ctx.moveTo(bx - 4, by - 12); ctx.lineTo(bx, by - 26 - (state.t * 37 % 6)); ctx.lineTo(bx + 4, by - 12); ctx.fill();
+  }
+  // Parçacıklar
+  (view.particles || []).forEach(function (p) {
+    ctx.fillStyle = p.c; ctx.globalAlpha = Math.max(0, p.life / p.max);
+    ctx.fillRect(p.x - 2, p.y - 2, 4, 4);
+  });
+  ctx.globalAlpha = 1;
+  ctx.restore();
+  // Gösterge: skor, iniş, yakıt, ısı, dikey hız
+  ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(0, 0, W, 34);
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 15px system-ui, sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText('Skor ' + state.score + '   İniş ' + state.pads + '/' + C.WIN_PADS + '   En iyi ' + (view.best || 0), 10, 22);
+  bar(ctx, 420, 10, 110, 14, state.fuel / C.FUEL_MAX, state.fuel < 20 ? '#ff6b5b' : '#ffd166', 'Yakıt');
+  bar(ctx, 570, 10, 80, 14, state.heat, '#ff9f43', 'Isı');
+  var vy = state.onGround ? 0 : state.vy;
+  ctx.fillStyle = vy > C.CRASH_VY ? '#ff6b5b' : vy > C.CRASH_VY * 0.7 ? '#ffd166' : '#9be29b';
+  ctx.textAlign = 'right';
+  ctx.fillText((vy > 0 ? '↓ ' : '↑ ') + Math.abs(Math.round(vy)), W - 10, 22);
+  // Bitti / kazandı
+  if (state.status !== 'playing') {
+    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, H / 2 - 60, W, 120);
+    ctx.textAlign = 'center'; ctx.fillStyle = state.status === 'won' ? '#9be29b' : '#ff8a7a';
+    ctx.font = 'bold 28px system-ui, sans-serif';
+    ctx.fillText(state.status === 'won' ? 'Bütün hedeflere indin!' : state.overReason, W / 2, H / 2 - 12);
+    ctx.fillStyle = '#fff'; ctx.font = '16px system-ui, sans-serif';
+    ctx.fillText('Skor ' + state.score + ' — yeniden başlamak için R, Boşluk ya da tıkla', W / 2, H / 2 + 24);
+  } else if (view.hint) {
+    ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.font = '15px system-ui, sans-serif';
+    ctx.fillText(view.hint, W / 2, H - 12);
+  }
+}
+function bar(ctx, x, y, w, h, f, col, label) {
+  ctx.fillStyle = 'rgba(255,255,255,0.2)'; ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = col; ctx.fillRect(x, y, w * Math.max(0, Math.min(1, f)), h);
+  ctx.fillStyle = '#fff'; ctx.font = '12px system-ui, sans-serif'; ctx.textAlign = 'right';
+  ctx.fillText(label, x - 4, y + 12);
+}
+if (typeof module !== 'undefined') module.exports = { draw };
+if (typeof window !== 'undefined') window.GameRender = { draw };
+
+</script>
+<script>/* main.js */
+// Rüzgâr Katı — döngü, girdi, ses. logic + render'ı bağlar.
+var BEST_KEY = 'ruzgar-kati-best';
+function bootstrap() {
+  var L = window.GameLogic, R = window.GameRender;
+  var canvas = document.getElementById('game');
+  var ctx = canvas.getContext('2d');
+  var DT = 1 / 60;
+  var input = { action: false, restart: false };
+  var view = { particles: [], shake: null, padFlash: 0, best: loadBest(), hint: 'Boşluk / tıkla-basılı tut: brülör · katmanın rüzgârıyla sürüklen · yeşil alana yavaş in' };
+  var game = { state: L.createState(newSeed()), overAt: 0 };
+  var audio = { ctx: null, muted: false };
+  var acc = 0, last = null, shakeT = 0, burnTone = 0;
+
+  function newSeed() { return (Math.floor(Math.random() * 1e9) + 1) >>> 0; }
+  function loadBest() { try { return parseInt(localStorage.getItem(BEST_KEY), 10) || 0; } catch (e) { return 0; } }
+  function saveBest(v) { try { localStorage.setItem(BEST_KEY, String(v)); } catch (e) { /* kayıt yok, oyun devam */ } }
+  function ensureAudio() {
+    if (audio.ctx) return;
+    try { var AC = window.AudioContext || window.webkitAudioContext; if (AC) audio.ctx = new AC(); } catch (e) { audio.ctx = null; }
+  }
+  function tone(freq, dur, type, vol) {
+    if (audio.muted || !audio.ctx) return;
+    try {
+      var a = audio.ctx, o = a.createOscillator(), g = a.createGain(), t = a.currentTime;
+      o.type = type || 'sine'; o.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(vol || 0.15, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + dur);
+    } catch (e) { /* sessiz devam */ }
+  }
+  function burst(x, y, col, n) {
+    for (var i = 0; i < n; i++) {
+      var a = Math.random() * Math.PI * 2, sp = 40 + Math.random() * 120;
+      view.particles.push({ x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, life: 0.6, max: 0.6, c: col });
+    }
+  }
+  function restart() {
+    game.state = L.createState(newSeed());
+    view.particles = []; view.shake = null; shakeT = 0;
+    input.action = false;
+  }
+  function handleEvents() {
+    var s = game.state;
+    s.events.forEach(function (e) {
+      if (e === 'pad') { tone(660, 0.12, 'triangle', 0.2); tone(990, 0.18, 'triangle', 0.15); burst(s.x, s.y - 4, '#9be29b', 24); view.padFlash = 0.2; }
+      else if (e === 'won') { tone(1320, 0.4, 'triangle', 0.2); burst(s.x, s.y - 30, '#fff7b0', 40); }
+      else if (e === 'crash') { tone(110, 0.35, 'sawtooth', 0.25); burst(s.x, s.y - 10, '#ff8a7a', 30); shakeT = 0.2; }
+      else if (e === 'land') { tone(220, 0.1, 'square', 0.1); burst(s.x, s.y, '#c9b38a', 10); }
+      else if (e === 'lift') { tone(330, 0.08, 'sine', 0.1); }
+      else if (e === 'over') { tone(150, 0.3, 'square', 0.15); }
+    });
+    s.events.length = 0;
+    if (s.status !== 'playing' && !game.overAt) {
+      game.overAt = 1;
+      if (s.score > view.best) { view.best = s.score; saveBest(s.score); }
+    }
+    if (s.status === 'playing') game.overAt = 0;
+  }
+  function isGameKey(e) { return ['Space', 'ArrowUp', 'KeyW', 'KeyR', 'KeyM'].indexOf(e.code) >= 0 || e.key === ' ' || e.key === 'r' || e.key === 'R'; }
+  function press() {
+    ensureAudio();
+    if (game.state.status !== 'playing') { restart(); return; }
+    input.action = true;
+    // Anında tepki: basıldığı karede bir mantık adımı ve çizim
+    L.step(game.state, input, DT); handleEvents(); render();
+  }
+  window.addEventListener('keydown', function (e) {
+    if (isGameKey(e) && e.preventDefault) e.preventDefault();
+    if (e.repeat) return;
+    if (e.code === 'KeyR' || e.key === 'r' || e.key === 'R') { ensureAudio(); restart(); render(); return; }
+    if (e.code === 'KeyM' || e.key === 'm' || e.key === 'M') { audio.muted = !audio.muted; return; }
+    if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW' || e.key === ' ') press();
+  });
+  window.addEventListener('keyup', function (e) {
+    if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW' || e.key === ' ') input.action = false;
+  });
+  canvas.addEventListener('pointerdown', function (e) { if (e && e.preventDefault) e.preventDefault(); press(); });
+  window.addEventListener('pointerup', function () { input.action = false; });
+  window.addEventListener('blur', function () { input.action = false; });
+
+  function render() {
+    view.shake = shakeT > 0 ? { x: (Math.random() - 0.5) * 8, y: (Math.random() - 0.5) * 8 } : null;
+    R.draw(ctx, game.state, view);
+  }
+  function frame(ts) {
+    if (last === null) last = ts;
+    var el = Math.min(0.25, (ts - last) / 1000); last = ts;
+    acc += el;
+    var n = 0;
+    while (acc >= DT && n < 5) { L.step(game.state, input, DT); handleEvents(); acc -= DT; n++; }
+    if (n === 5) acc = 0;
+    shakeT = Math.max(0, shakeT - el); view.padFlash = Math.max(0, view.padFlash - el);
+    view.particles = view.particles.filter(function (p) { p.life -= el; p.x += p.vx * el; p.y += p.vy * el; p.vy += 200 * el; return p.life > 0; });
+    burnTone -= el;
+    if (game.state.burning && burnTone <= 0) { tone(70 + Math.random() * 30, 0.12, 'sawtooth', 0.04); burnTone = 0.12; }
+    render();
+    window.requestAnimationFrame(frame);
+  }
+  window.GameMain.game = game;
+  render();
+  window.requestAnimationFrame(frame);
+}
+if (typeof window !== 'undefined') { window.GameMain = { bootstrap }; if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootstrap); else bootstrap(); }
+if (typeof module !== 'undefined') module.exports = { bootstrap };
+
+</script>
+</body>
+</html>
