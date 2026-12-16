@@ -16,6 +16,12 @@ var fakeCtx = {
   arc: function () { ctxCalls++; },
   fill: function () { ctxCalls++; },
   fillText: function () { ctxCalls++; },
+  translate: function () {},
+  rotate: function () {},
+  moveTo: function () {},
+  lineTo: function () {},
+  closePath: function () {},
+  measureText: function (t) { return { width: String(t).length * 7 }; },
   fillStyle: '',
   font: '',
   textAlign: ''
@@ -107,9 +113,18 @@ if (loadOk) {
   var now = 1000;
   flushFrame(now);
 
-  var initialGravityDir = lastState ? lastState.gravityDir : null;
-
   var keyEvt = { code: 'Space', key: ' ', preventDefault: function () {} };
+  var keyUp = { code: 'Space', key: ' ', preventDefault: function () {} };
+  for (var w = 0; w < 60; w++) { now += 16.67; flushFrame(now); }
+  report('T5e acilista baslangic ekrani, 1 sn bekleyince hala ready', lastState && lastState.status === 'ready' && lastState.worldX === 0,
+    'status=' + (lastState && lastState.status));
+  for (var i0 = 0; i0 < keydownHandlers.length; i0++) keydownHandlers[i0](keyEvt);
+  now += 16.67; flushFrame(now);
+  for (var u0 = 0; u0 < keyupHandlers.length; u0++) keyupHandlers[u0](keyUp);
+  now += 16.67; flushFrame(now);
+  report('T5f Bosluk ile baslar', lastState && lastState.status === 'playing', 'status=' + (lastState && lastState.status));
+
+  var initialGravityDir = lastState ? lastState.gravityDir : null;
   for (var i = 0; i < keydownHandlers.length; i++) keydownHandlers[i](keyEvt);
 
   for (var f = 1; f <= 30; f++) {
@@ -142,7 +157,7 @@ if (loadOk) {
     now += 16.67;
     flushFrame(now);
   }
-  var restarted = lastState && lastState.status === 'playing';
+  var restarted = lastState && lastState.status === 'ready';
   report('T5d yeniden baslatma baglanmis', overReached && !!restarted,
     'overReached=' + overReached + ' statusAfterRestart=' + (lastState && lastState.status));
 }

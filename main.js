@@ -11,6 +11,18 @@
     var canvas = document.getElementById('game');
     var ctx = canvas.getContext('2d');
 
+    // Dikey telefonda tunel dikey cizilir (canvas 540x960): oyun alani ekranin cogunu kullanir.
+    var portrait = typeof window.innerWidth === 'number' && window.innerWidth < 700 && window.innerHeight > window.innerWidth;
+    if (portrait) { canvas.width = VIEW_H * 2; canvas.height = VIEW_W * 2; }
+    var touch = false;
+    try { touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); } catch (e) { touch = false; }
+    var hintEl = document.getElementById('hint');
+    function setHint() {
+      if (!hintEl) return;
+      hintEl.textContent = touch ? 'Dokun: yerçekimini ters çevir · engellere çarpma' : 'Boşluk / ↑ / tık: yerçekimini ters çevir · R: yeniden başla · M: ses';
+    }
+    setHint();
+
     var GameLogic = window.GameLogic;
     var GameRender = window.GameRender;
 
@@ -82,8 +94,10 @@
     }
 
     window.addEventListener('keydown', function (e) {
+      if (touch) { touch = false; setHint(); }
       if (e.code === 'Space' || e.code === 'ArrowUp') {
         e.preventDefault();
+        if (state.status === 'over') { if (!e.repeat) triggerRestart(); return; }
         triggerFlip();
       } else if (e.key === 'r' || e.key === 'R' || e.code === 'KeyR') {
         triggerRestart();
@@ -97,7 +111,8 @@
       }
     });
 
-    canvas.addEventListener('pointerdown', function () {
+    canvas.addEventListener('pointerdown', function (e) {
+      if (e && e.pointerType) { var t = e.pointerType === 'touch' || e.pointerType === 'pen'; if (t !== touch) { touch = t; setHint(); } }
       if (state.status === 'over') {
         triggerRestart();
       } else {
@@ -133,7 +148,7 @@
         wasOver = false;
       }
 
-      GameRender.draw(ctx, state, { scale: canvas.width / VIEW_W });
+      GameRender.draw(ctx, state, { scale: canvas.width / (portrait ? VIEW_H : VIEW_W), portrait: portrait, touch: touch });
     }
 
     requestAnimationFrame(frame);
