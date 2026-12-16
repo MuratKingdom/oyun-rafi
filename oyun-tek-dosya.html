@@ -6,15 +6,19 @@
 html,body{margin:0;background:#17130c;color:#e8dcc0;font-family:system-ui,sans-serif;text-align:center}
 canvas{display:block;margin:8px auto;max-width:100%;height:auto;touch-action:none;background:#17130c}
 p{margin:4px 8px;font-size:14px}
+h1{margin:6px 0 0;font-size:20px;color:#ffd27a}
 </style></head><body>
-<canvas id="c" width="480" height="440"></canvas>
-<p>Oklar/WASD: imleç · 1/2 veya Tab: kanal/tarla · Boşluk: yerleştir · E/Backspace: kaldır · R: yeniden · M: ses</p>
+<h1>Kanal Payı</h1>
+<canvas id="c" width="480" height="528"></canvas>
+<p id="yardim">Oklar/WASD: imleç · 1/2/3 veya Tab: kanal/tarla/kaldır · Boşluk: yerleştir · E: kaldır · R: yeniden · M: ses</p>
 <script>
 // Kanal Payı — saf oyun mantığı (DOM yok).
 var W = 10, H = 7, SPRING_X = 0, SPRING_Y = 3;
-var EMPTY = 0, ROCK = 1, CANAL = 2, FIELD = 3, SPRING = 4;
+var EMPTY = 0, ROCK = 1, CANAL = 2, FIELD = 3, SPRING = 4, REMOVE = 5; // REMOVE: kaldırma aracı (kare türü değil)
 var COST = { 2: 3, 3: 6 };
 var SEASON_LEN = 20, SEASONS = 10, LEAK = 0.25, YIELD = 0.6, START_COINS = 20;
+// Vergi = TAX_BASE + TAX_STEP × sezon. Denetim: 5'lik adımda kanal kurmadan 3 tarlayla pasif zafer mümkündü.
+var TAX_BASE = 6, TAX_STEP = 6;
 
 function mulberry32(a) {
   return function () {
@@ -25,7 +29,7 @@ function mulberry32(a) {
   };
 }
 function baseFlow(season) { return 6 - 0.4 * Math.max(0, season - 3); }
-function taxFor(season) { return 6 + 5 * season; }
+function taxFor(season) { return TAX_BASE + TAX_STEP * season; }
 
 function createState(seed) {
   seed = (seed >>> 0) || 1;
@@ -42,7 +46,7 @@ function createState(seed) {
   }
   var s = {
     seed: seed, W: W, H: H, grid: grid, cx: 1, cy: SPRING_Y, tool: CANAL,
-    coins: START_COINS, harvest: 0, score: 0, season: 1, seasonT: 0, started: false,
+    coins: START_COINS, harvest: 0, score: 0, season: 1, seasonT: 0, started: false, intro: true,
     status: 'playing', overReason: '', events: [], water: null, lastPaid: 0
   };
   s.water = computeWater(s);
@@ -61,7 +65,8 @@ function computeWater(s) {
       if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
       var n = ny * W + nx;
       if (s.grid[n] === CANAL && !wet[n]) { wet[n] = true; canals++; q.push(n); }
-      else if (s.grid[n] === FIELD && !wetField[n]) { wetField[n] = true; fields++; }
+      // tarla yalnızca ıslak kanaldan su alır; kaynağın hemen yanı sulamaz
+      else if (s.grid[n] === FIELD && !wetField[n] && s.grid[c] === CANAL) { wetField[n] = true; fields++; }
     }
   }
   var flow = Math.max(0, baseFlow(s.season) - LEAK * canals);
@@ -71,6 +76,11 @@ function computeWater(s) {
 
 function place(s, idx, tool) {
   var g = s.grid[idx];
+  if (tool === REMOVE) {
+    if (g === CANAL || g === FIELD) { s.grid[idx] = EMPTY; s.events.push('remove'); s.water = computeWater(s); }
+    else s.events.push('nope');
+    return;
+  }
   if (g !== EMPTY) { s.events.push('nope'); return; } // dolu kare: önce E ile kaldır
   if (s.coins < COST[tool]) { s.events.push('poor'); return; }
   s.coins -= COST[tool];
@@ -87,18 +97,24 @@ function step(s, input, dt) {
     if (input.restart || input.action || input.tap) {
       var n = createState((s.seed * 1103515245 + 12345) >>> 0);
       for (var k in n) s[k] = n[k];
-      s.events = ['restart'];
+      s.intro = false; s.events = ['restart'];
     }
     return s;
   }
-  if (input.restart) { var r = createState(s.seed); for (var k2 in r) s[k2] = r[k2]; s.events = ['restart']; return s; }
+  if (input.restart) { var r = createState(s.seed); for (var k2 in r) s[k2] = r[k2]; s.intro = false; s.events = ['restart']; return s; }
+  // Açılış ekranı: ilk dokunuş/Boşluk yalnızca kuralları kapatır, hiçbir şey koymaz; saat ilk yerleştirmeyle başlar.
+  if (s.intro) {
+    if (input.action || input.tap) { s.intro = false; s.events.push('begin'); }
+    return s;
+  }
   if (input.left) s.cx = Math.max(0, s.cx - 1);
   if (input.right) s.cx = Math.min(W - 1, s.cx + 1);
   if (input.up) s.cy = Math.max(0, s.cy - 1);
   if (input.down) s.cy = Math.min(H - 1, s.cy + 1);
   if (input.tool1) s.tool = CANAL;
   if (input.tool2) s.tool = FIELD;
-  if (input.toggle) s.tool = s.tool === CANAL ? FIELD : CANAL;
+  if (input.tool3) s.tool = REMOVE;
+  if (input.toggle) s.tool = s.tool === CANAL ? FIELD : s.tool === FIELD ? REMOVE : CANAL;
   if (input.remove) {
     var ri = s.cy * W + s.cx;
     if (s.grid[ri] === CANAL || s.grid[ri] === FIELD) { s.grid[ri] = EMPTY; s.events.push('remove'); s.water = computeWater(s); }
@@ -132,8 +148,9 @@ function step(s, input, dt) {
   return s;
 }
 
-var GameConst = { W: W, H: H, EMPTY: EMPTY, ROCK: ROCK, CANAL: CANAL, FIELD: FIELD, SPRING: SPRING, COST: COST,
-  SEASON_LEN: SEASON_LEN, SEASONS: SEASONS, LEAK: LEAK, YIELD: YIELD, baseFlow: baseFlow, taxFor: taxFor };
+var GameConst = { W: W, H: H, EMPTY: EMPTY, ROCK: ROCK, CANAL: CANAL, FIELD: FIELD, SPRING: SPRING, REMOVE: REMOVE, COST: COST,
+  SEASON_LEN: SEASON_LEN, SEASONS: SEASONS, LEAK: LEAK, YIELD: YIELD, TAX_BASE: TAX_BASE, TAX_STEP: TAX_STEP, START_COINS: START_COINS,
+  baseFlow: baseFlow, taxFor: taxFor };
 if (typeof module !== 'undefined') module.exports = { createState: createState, step: step, computeWater: computeWater, C: GameConst };
 if (typeof window !== 'undefined') window.GameLogic = { createState: createState, step: step, computeWater: computeWater, C: GameConst };
 
@@ -151,7 +168,7 @@ function draw(ctx, s, view) {
     if (g === 1) { ctx.fillStyle = '#6c6a66'; ctx.beginPath(); ctx.arc(px + T / 2, py + T / 2, T * 0.38, 0, 7); ctx.fill(); ctx.fillStyle = '#86837d'; ctx.fillRect(px + 14, py + 14, 10, 6); }
     else if (g === 4) { ctx.fillStyle = '#2f8fd8'; ctx.fillRect(px + 4, py + 4, T - 8, T - 8); ctx.fillStyle = '#9fd6ff'; ctx.fillRect(px + 12, py + 12, 10, 6); }
     else if (g === 2) {
-      ctx.fillStyle = w.wet[i] ? '#3a9be0' : '#5a4a32';
+      ctx.fillStyle = w.wet[i] ? '#3a9be0' : '#8a7454';
       ctx.fillRect(px + 16, py + 16, 16, 16);
       var nb = [[1, 0], [-1, 0], [0, 1], [0, -1]];
       for (var k = 0; k < 4; k++) {
@@ -160,16 +177,18 @@ function draw(ctx, s, view) {
         var ng = s.grid[ny * W + nx];
         if (ng === 2 || ng === 4) ctx.fillRect(px + 16 + nb[k][0] * 16, py + 16 + nb[k][1] * 16, 16, 16);
       }
+      if (!w.wet[i]) dryMark(ctx, px, py, T); // kaynağa bağlı değil: kuru
     } else if (g === 3) {
       var wet = w.wetField[i];
       ctx.fillStyle = wet ? (w.share >= 0.999 ? '#5fbf3f' : '#b8b23a') : '#7a6a3e';
       ctx.fillRect(px + 5, py + 5, T - 10, T - 10);
       ctx.fillStyle = wet ? '#2f7a22' : '#5a4c2a';
       for (var r = 0; r < 3; r++) ctx.fillRect(px + 9, py + 11 + r * 11, T - 18, 3);
+      if (!wet) dryMark(ctx, px, py, T);
     }
   }
   // imleç
-  ctx.strokeStyle = s.tool === 2 ? '#7fd0ff' : '#c8f07a'; ctx.lineWidth = 3;
+  ctx.strokeStyle = s.tool === 2 ? '#7fd0ff' : s.tool === 5 ? '#ff6a5a' : '#c8f07a'; ctx.lineWidth = 3;
   ctx.strokeRect(s.cx * T + 2, OY + s.cy * T + 2, T - 4, T - 4);
   // parçacıklar
   var ps = view.particles || [];
@@ -179,35 +198,56 @@ function draw(ctx, s, view) {
 
   // HUD
   ctx.fillStyle = '#e8dcc0'; ctx.font = 'bold 17px system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  ctx.fillText('Akçe ' + Math.floor(s.coins) + '   Sezon ' + s.season + '/10   Vergi ' + (6 + 5 * s.season), 8, 16);
-  ctx.font = '14px system-ui, sans-serif';
-  ctx.fillText('Su ' + w.flow.toFixed(1) + ' / tarla ' + w.fields + ' → verim %' + Math.round(w.share * 100) + '   Skor ' + s.score + '   En iyi ' + view.best, 8, 40);
-  // sezon çubuğu
-  ctx.fillStyle = '#2a2419'; ctx.fillRect(330, 8, 142, 14);
-  ctx.fillStyle = '#d9a441'; ctx.fillRect(330, 8, 142 * Math.min(1, s.seasonT / 20), 14);
-  // araç çubuğu
-  var by = OY + H * T;
-  ctx.fillStyle = s.tool === 2 ? '#3a9be0' : '#3a3226'; ctx.fillRect(4, by + 6, VW / 2 - 8, 36);
-  ctx.fillStyle = s.tool === 3 ? '#5fbf3f' : '#3a3226'; ctx.fillRect(VW / 2 + 4, by + 6, VW / 2 - 8, 36);
-  ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = 'bold 15px system-ui, sans-serif';
-  ctx.fillText('1 Kanal (3 akçe)', VW / 4, by + 24);
-  ctx.fillText('2 Tarla (6 akçe)', VW * 3 / 4, by + 24);
-  if (view.muted) { ctx.textAlign = 'right'; ctx.font = '12px system-ui, sans-serif'; ctx.fillText('ses kapalı', VW - 6, 40); }
+  ctx.fillText('Akçe ' + Math.floor(s.coins) + '   Sezon ' + s.season + '/10   Vergi ' + view.tax, 8, 16);
+  ctx.font = '15px system-ui, sans-serif';
+  ctx.fillText('Su ' + w.flow.toFixed(1) + ' · ıslak tarla ' + w.fields + ' · verim %' + Math.round(w.share * 100) + ' · Skor ' + s.score, 8, 40);
+  // sezon çubuğu (vergiye kalan süre)
+  ctx.fillStyle = '#2a2419'; ctx.fillRect(340, 8, 132, 14);
+  ctx.fillStyle = '#d9a441'; ctx.fillRect(340, 8, 132 * Math.min(1, s.seasonT / 20), 14);
+  // araç çubuğu: kanal / tarla / kaldır
+  var by = OY + H * T, bw = VW / 3;
+  var tools = [[2, '#3a9be0', '1 Kanal · 3'], [3, '#5fbf3f', '2 Tarla · 6'], [5, '#c8503f', '3 Kaldır']];
+  ctx.textAlign = 'center'; ctx.font = 'bold 16px system-ui, sans-serif';
+  for (var b = 0; b < 3; b++) {
+    ctx.fillStyle = s.tool === tools[b][0] ? tools[b][1] : '#3a3226'; ctx.fillRect(b * bw + 4, by + 6, bw - 8, 36);
+    ctx.fillStyle = '#fff'; ctx.fillText(tools[b][2], b * bw + bw / 2, by + 24);
+  }
+  // kural/yardım şeridi (ızgaranın dışında, her zaman görünür)
+  var iy = by + 48;
+  ctx.fillStyle = '#221c12'; ctx.fillRect(0, iy, VW, VH - iy);
+  ctx.textAlign = 'left'; ctx.font = '15px system-ui, sans-serif'; ctx.fillStyle = '#e8dcc0';
+  var lines = view.help || [];
+  for (var l = 0; l < lines.length; l++) {
+    ctx.fillStyle = l === 0 && !s.started ? '#ffd27a' : '#e8dcc0';
+    ctx.fillText(lines[l], 8, iy + 15 + l * 20);
+  }
+  if (view.muted) { ctx.textAlign = 'right'; ctx.font = '13px system-ui, sans-serif'; ctx.fillStyle = '#e8dcc0'; ctx.fillText('ses kapalı', VW - 6, 40); }
 
-  if (!s.started && s.status === 'playing') {
-    ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, OY + 2 * T + 8, VW, 40);
-    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = 'bold 16px system-ui, sans-serif';
-    ctx.fillText('Kaynaktan kanal çek, yanına tarla kur. Boşluk: yerleştir', VW / 2, OY + 2 * T + 28);
+  if (s.intro && s.status === 'playing') {
+    ctx.fillStyle = 'rgba(16,12,6,0.9)'; ctx.fillRect(0, 0, VW, VH);
+    ctx.textAlign = 'center'; ctx.fillStyle = '#ffd27a'; ctx.font = 'bold 30px system-ui, sans-serif';
+    ctx.fillText('Kanal Payı', VW / 2, 70);
+    ctx.fillStyle = '#e8dcc0'; ctx.font = '17px system-ui, sans-serif';
+    var intro = view.intro || [];
+    for (var j = 0; j < intro.length; j++) ctx.fillText(intro[j], VW / 2, 124 + j * 30);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 20px system-ui, sans-serif';
+    ctx.fillText(view.touch ? 'Başlamak için dokun' : 'Başlamak için Boşluk / tıkla', VW / 2, VH - 70);
   }
   if (s.status !== 'playing') {
     ctx.fillStyle = 'rgba(0,0,0,0.72)'; ctx.fillRect(0, VH / 2 - 60, VW, 120);
     ctx.textAlign = 'center'; ctx.fillStyle = s.status === 'won' ? '#9be07a' : '#ff8a6a';
     ctx.font = 'bold 26px system-ui, sans-serif';
     ctx.fillText(s.status === 'won' ? '10 sezon dayandın!' : 'Köy dağıldı', VW / 2, VH / 2 - 28);
-    ctx.fillStyle = '#fff'; ctx.font = '15px system-ui, sans-serif';
-    ctx.fillText(s.status === 'over' ? s.overReason : 'Skor ' + s.score, VW / 2, VH / 2 + 4);
-    ctx.fillText('R / Boşluk / tıkla: yeniden', VW / 2, VH / 2 + 32);
+    ctx.fillStyle = '#fff'; ctx.font = '16px system-ui, sans-serif';
+    ctx.fillText(s.status === 'over' ? s.overReason : 'Skor ' + s.score + ' · En iyi ' + view.best, VW / 2, VH / 2 + 4);
+    ctx.fillText(view.touch ? 'Yeniden oynamak için dokun' : 'R / Boşluk / tıkla: yeniden', VW / 2, VH / 2 + 32);
   }
+}
+// Bağlı olmayan (kuru) kanal/tarla: kırmızı çerçeve ve çapraz çizgi
+function dryMark(ctx, px, py, T) {
+  ctx.strokeStyle = '#e0503a'; ctx.lineWidth = 2;
+  ctx.strokeRect(px + 3, py + 3, T - 6, T - 6);
+  ctx.beginPath(); ctx.moveTo(px + 8, py + T - 8); ctx.lineTo(px + T - 8, py + 8); ctx.stroke();
 }
 if (typeof module !== 'undefined') module.exports = { draw: draw };
 if (typeof window !== 'undefined') window.GameRender = { draw: draw };
@@ -216,19 +256,36 @@ if (typeof window !== 'undefined') window.GameRender = { draw: draw };
 <script>
 // Kanal Payı — döngü, girdi, ses.
 function bootstrap() {
-  var DT = 1 / 60, TILE = 48, OY = 56, VW = 480, VH = 440;
+  var DT = 1 / 60, TILE = 48, OY = 56, VW = 480, VH = 528; // 440 oyun + 88 kural şeridi
   var canvas = document.getElementById('c');
   var ctx = canvas.getContext('2d');
   var L = window.GameLogic, R = window.GameRender;
   var state = L.createState((Date.now() & 0x7fffffff) || 7);
   var best = 0, muted = false, actx = null;
   try { best = parseInt(localStorage.getItem('kanal-payi-best'), 10) || 0; } catch (e) { best = 0; }
-  var KEYS = ['left', 'right', 'up', 'down', 'action', 'restart', 'tool1', 'tool2', 'toggle', 'remove'];
+  var KEYS = ['left', 'right', 'up', 'down', 'action', 'restart', 'tool1', 'tool2', 'tool3', 'toggle', 'remove'];
   var held = {};
   KEYS.forEach(function (k) { held[k] = false; });
   var queue = []; // her adımda tek tuş işlenir, hızlı basışlar kaybolmaz
   var tap = null, shake = 0, particles = [];
-  var view = { tile: TILE, ox: 0, oy: OY, w: VW, h: VH, shake: 0, particles: particles, best: 0, muted: false };
+  var view = { tile: TILE, ox: 0, oy: OY, w: VW, h: VH, shake: 0, particles: particles, best: 0, muted: false, touch: false, tax: 0 };
+  // Dokunmatik cihazda yazılar dokunuşu anlatır; ilk dokunuş da bunu açar.
+  try { view.touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); } catch (e) { view.touch = false; }
+  var RULES = ['Su yalnızca kanaldan gelir; kaynak yanı sulamaz.', 'Her kanal 0,25 su sızdırır; su azsa verim düşer.',
+    'Kırmızı çizgi = kuru · Sezon sonu vergi · 10 sezon'];
+  function applyDevice() {
+    view.intro = ['Soldaki mavi kare su kaynağı.', 'Kaynaktan kanal çek, kanalın yanına tarla kur.',
+      'Tarla yalnızca kanaldan su alır.', 'Her kanal karesi su sızdırır: ağı kısa tut.',
+      'Islak tarla akçe üretir. Her sezon (20 sn)', 'sonunda vergi ödenir. 10 sezon dayan.',
+      'Saat ilk yerleştirmeyle başlar.',
+      view.touch ? 'Kareye dokun: koy · Alttaki düğmeler: araç' : 'Oklar/WASD: imleç · Boşluk: koy · 1/2/3: araç'];
+    view.controls = view.touch ? 'Kareye dokun: seçili aracı koy · alttan araç seç' : 'Oklar: imleç · Boşluk: koy · 1/2/3: araç · R';
+    var p = document.getElementById('yardim');
+    if (p) p.textContent = view.touch
+      ? 'Kareye dokun: seçili aracı koy · Alttaki düğmeler: Kanal / Tarla / Kaldır'
+      : 'Oklar/WASD: imleç · 1/2/3 veya Tab: kanal/tarla/kaldır · Boşluk: yerleştir · E: kaldır · R: yeniden · M: ses';
+  }
+  applyDevice();
 
   function initAudio() {
     if (actx) return;
@@ -273,6 +330,7 @@ function bootstrap() {
     if (k === 'r') return 'restart';
     if (k === '1') return 'tool1';
     if (k === '2') return 'tool2';
+    if (k === '3') return 'tool3';
     if (k === 'tab' || k === 'q') return 'toggle';
     if (k === 'backspace' || k === 'delete' || k === 'e') return 'remove';
     if (k === 'm') return 'mute';
@@ -292,11 +350,12 @@ function bootstrap() {
   });
   canvas.addEventListener('pointerdown', function (e) {
     initAudio();
+    if (e.pointerType === 'touch' && !view.touch) { view.touch = true; applyDevice(); }
     var r = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0, width: VW, height: VH };
     var x = (e.clientX - r.left) * VW / (r.width || VW), y = (e.clientY - r.top) * VH / (r.height || VH);
     var ty = Math.floor((y - OY) / TILE);
-    if (state.status !== 'playing') tap = { x: -1, y: -1 };
-    else if (ty >= state.H) tap = { tool: x < VW / 2 ? 2 : 3 };
+    if (state.status !== 'playing' || state.intro) tap = { x: -1, y: -1 };
+    else if (ty === state.H) tap = { tool: x < VW / 3 ? 2 : x < VW * 2 / 3 ? 3 : 5 };
     else if (ty >= 0) tap = { x: Math.floor(x / TILE), y: ty };
     else tap = null;
   });
@@ -324,7 +383,8 @@ function bootstrap() {
       if (p.life <= 0) particles.splice(i, 1);
     }
     shake = Math.max(0, shake - DT * n);
-    view.shake = shake; view.best = best; view.muted = muted;
+    view.shake = shake; view.best = best; view.muted = muted; view.tax = L.C.taxFor(state.season);
+    view.help = [state.started ? view.controls : 'Kaynağın yanına kanal koy, kanalın yanına tarla.'].concat(RULES);
     R.draw(ctx, state, view);
     window.requestAnimationFrame(frame);
   }

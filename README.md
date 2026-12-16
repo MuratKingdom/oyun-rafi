@@ -15,26 +15,34 @@ Tek dosya isteyen için `oyun-tek-dosya.html` tek başına çalışır. Kurulum,
 internet bağlantısı gerekmez.
 
 ## Kontroller
+- Açılışta kurallar ekranı çıkar: Boşluk / tıklama / dokunuş ekranı kapatır (bir şey koymaz)
 - Oklar / WASD: imleci bir kare taşı
-- 1: kanal aracı · 2: tarla aracı · Tab veya Q: araç değiştir
+- 1: kanal aracı · 2: tarla aracı · 3: kaldırma aracı · Tab veya Q: araç değiştir
 - Boşluk / Enter / X: imleçteki boş kareye seçili aracı yerleştir
 - E / Backspace / Delete: imleçteki kanalı veya tarlayı kaldır (para iade edilmez)
 - R: yeniden başla (oyun bitince Boşluk veya tıklama da yeniden başlatır)
 - M: sesi aç/kapat
-- Fare/dokunma: ızgarada bir kareye tıklamak seçili aracı oraya koyar; alttaki iki düğme aracı seçer
+- Fare/dokunma: ızgarada bir kareye dokunmak seçili aracı oraya koyar (Kaldır aracıyla siler); alttaki üç düğme (Kanal / Tarla / Kaldır) aracı seçer. Oyunun tamamı dokunuşla oynanır.
+- Dokunmatik cihazda (`pointer: coarse` ya da ilk dokunuş) ekrandaki yardım yazıları dokunuşu anlatır, yoksa klavyeyi.
 
 ## Ana mekanik, amaç ve kurallar
 - 10x7 arazinin sol kenarında bir su kaynağı var; 9 kaya kare rastgele (seed) yerleşir, kayaya bir şey konmaz.
 - Kanal 3 akçe, tarla 6 akçe. Başlangıçta 20 akçe.
-- Su, kaynaktan dört yönlü bitişik kanallar boyunca yayılır. Kaynağa veya ıslak bir kanala bitişik tarla ıslaktır.
+- Su, kaynaktan dört yönlü bitişik kanallar boyunca yayılır. Yalnızca **ıslak bir kanala** bitişik tarla ıslaktır; kaynağın hemen yanındaki tarla sulanmaz (su ancak kanaldan gelir).
+- Kaynağa bağlı olmayan kanal ve sulanmayan tarla kırmızı çerçeve ve çapraz çizgiyle gösterilir.
 - Kaynak akışı 6 birimdir; 4. sezondan itibaren her sezon 0,4 azalır. Her ıslak kanal karesi 0,25 birim sızdırır.
 - Her ıslak tarla 1 birim su ister. Su yetmezse bütün ıslak tarlalar eşit payla sulanır (verim = akış / tarla, en fazla %100).
 - Islak tarla saniyede 0,6 × verim akçe üretir. Saat ilk yerleştirmeyle başlar.
-- Her sezon 20 saniyedir; sonunda 6 + 5 × sezon akçe vergi düşülür. Ödenemezse oyun biter ("Vergi ödenemedi").
+- Her sezon 20 saniyedir; sonunda 6 + 6 × sezon akçe vergi düşülür (`TAX_BASE`, `TAX_STEP`). Ödenemezse oyun biter ("Vergi ödenemedi").
 - 10. sezonun vergisi ödenirse kazanılır.
 - Skor = toplam hasat (kazanınca kalan akçe eklenir). En yüksek skor tarayıcıda saklanır.
 
 ## NE ÇALIŞIYOR
+- Açılış/kurallar ekranı; başlamadan saat işlemez, ilk Boşluk bir şey koymaz (kanıt: T6, T6b, T5c0, T5c1)
+- Kaynak yanı tarla kuru, su yalnızca kanaldan (kanıt: T7, T7b)
+- Kaldırma aracı ve dokunuşla araç seçimi (kanıt: T8, T5e)
+- Denge: bir kanal + üç tarla kurup beklemek 8 seed'in hiçbirinde kazanmaz, iki kanal + beş tarla 8/8 kazanır (kanıt: T9, T9b)
+- Kurallar ızgaranın altındaki şeritte her zaman görünür; oyun adı sayfa başlığında (tarayıcıda 393x852 dokunmatik ve 1280x800'de görüldü)
 - Kanal ağı üzerinden su yayılımı, sızıntı ve tarla payı hesabı (kanıt: T1, T3b)
 - Vergi ödenemeyince kayıp ve sebebin yazılması (kanıt: T2)
 - Doğru oynanışta hasat/skor artışı ve sezon geçişi (kanıt: T3)
@@ -42,14 +50,14 @@ internet bağlantısı gerekmez.
 - Sayfa yükleniyor, çiziyor, klavye girdisi bağlı (kanıt: T5a–T5c; headless Chromium'da `file://` ile index.html ve oyun-tek-dosya.html açıldı, konsol hatası ve harici istek 0)
 
 ## NE EKSİK / İSKELE
-- Zorluk dengesi yalnızca basit bir açgözlü botla denendi (8 seed'in hepsinde kazandı); insan oynanışında dengesi bilinmiyor.
+- Zorluk dengesi script stratejileriyle denendi (pasif kaybeder, orta ve açgözlü kazanır); insan oynanışında dengesi bilinmiyor. Pasif oyun ancak 9. sezonda kaybeder, yani bekleyen oyuncu hatasını geç fark eder.
+- Telefonda tuval genişliğe göre ölçeklenir; dikey ekranın alt kısmı boş kalır.
 - Kaldırılan kanal/tarla için iade yok; geri alma yok.
 - Kaynak tek; ikinci kaynak, kuyu kazma, mevsim olayı yok.
-- Dokunmatik giriş tıklama ile çalışır ama imleç tuşlarının dokunmatik karşılığı yok (doğrudan kareye dokunulur).
 
 ## Doğrulama durumu
-`node --check` tüm JS dosyalarında hatasız. `node test.js`: T1, T2, T3, T3b, T4, T4b PASS (çıkış 0).
-`node test-dom.js`: T5a–T5d PASS (çıkış 0). Headless Chromium ile otomatik tuş basışlarıyla açıldı; konsol hatası yok.
+`node --check` tüm JS dosyalarında hatasız. `node test.js`: T1–T9b, 13/13 PASS (çıkış 0).
+`node test-dom.js`: T5a–T5e, 7/7 PASS (çıkış 0). Headless Chromium ile otomatik tuş basışlarıyla açıldı; konsol hatası yok.
 Oynanabilirliği tarayıcıda elle doğrulanmadı; headless mantık ve yükleme testleri geçti.
 
 ## Varlıklar ve telif

@@ -1,8 +1,10 @@
 // Kanal Payı — saf oyun mantığı (DOM yok).
 var W = 10, H = 7, SPRING_X = 0, SPRING_Y = 3;
-var EMPTY = 0, ROCK = 1, CANAL = 2, FIELD = 3, SPRING = 4;
+var EMPTY = 0, ROCK = 1, CANAL = 2, FIELD = 3, SPRING = 4, REMOVE = 5; // REMOVE: kaldırma aracı (kare türü değil)
 var COST = { 2: 3, 3: 6 };
 var SEASON_LEN = 20, SEASONS = 10, LEAK = 0.25, YIELD = 0.6, START_COINS = 20;
+// Vergi = TAX_BASE + TAX_STEP × sezon. Denetim: 5'lik adımda kanal kurmadan 3 tarlayla pasif zafer mümkündü.
+var TAX_BASE = 6, TAX_STEP = 6;
 
 function mulberry32(a) {
   return function () {
@@ -13,7 +15,7 @@ function mulberry32(a) {
   };
 }
 function baseFlow(season) { return 6 - 0.4 * Math.max(0, season - 3); }
-function taxFor(season) { return 6 + 5 * season; }
+function taxFor(season) { return TAX_BASE + TAX_STEP * season; }
 
 function createState(seed) {
   seed = (seed >>> 0) || 1;
@@ -30,7 +32,7 @@ function createState(seed) {
   }
   var s = {
     seed: seed, W: W, H: H, grid: grid, cx: 1, cy: SPRING_Y, tool: CANAL,
-    coins: START_COINS, harvest: 0, score: 0, season: 1, seasonT: 0, started: false,
+    coins: START_COINS, harvest: 0, score: 0, season: 1, seasonT: 0, started: false, intro: true,
     status: 'playing', overReason: '', events: [], water: null, lastPaid: 0
   };
   s.water = computeWater(s);
@@ -49,7 +51,8 @@ function computeWater(s) {
       if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
       var n = ny * W + nx;
       if (s.grid[n] === CANAL && !wet[n]) { wet[n] = true; canals++; q.push(n); }
-      else if (s.grid[n] === FIELD && !wetField[n]) { wetField[n] = true; fields++; }
+      // tarla yalnızca ıslak kanaldan su alır; kaynağın hemen yanı sulamaz
+      else if (s.grid[n] === FIELD && !wetField[n] && s.grid[c] === CANAL) { wetField[n] = true; fields++; }
     }
   }
   var flow = Math.max(0, baseFlow(s.season) - LEAK * canals);
@@ -59,6 +62,11 @@ function computeWater(s) {
 
 function place(s, idx, tool) {
   var g = s.grid[idx];
+  if (tool === REMOVE) {
+    if (g === CANAL || g === FIELD) { s.grid[idx] = EMPTY; s.events.push('remove'); s.water = computeWater(s); }
+    else s.events.push('nope');
+    return;
+  }
   if (g !== EMPTY) { s.events.push('nope'); return; } // dolu kare: önce E ile kaldır
   if (s.coins < COST[tool]) { s.events.push('poor'); return; }
   s.coins -= COST[tool];
@@ -75,18 +83,24 @@ function step(s, input, dt) {
     if (input.restart || input.action || input.tap) {
       var n = createState((s.seed * 1103515245 + 12345) >>> 0);
       for (var k in n) s[k] = n[k];
-      s.events = ['restart'];
+      s.intro = false; s.events = ['restart'];
     }
     return s;
   }
-  if (input.restart) { var r = createState(s.seed); for (var k2 in r) s[k2] = r[k2]; s.events = ['restart']; return s; }
+  if (input.restart) { var r = createState(s.seed); for (var k2 in r) s[k2] = r[k2]; s.intro = false; s.events = ['restart']; return s; }
+  // Açılış ekranı: ilk dokunuş/Boşluk yalnızca kuralları kapatır, hiçbir şey koymaz; saat ilk yerleştirmeyle başlar.
+  if (s.intro) {
+    if (input.action || input.tap) { s.intro = false; s.events.push('begin'); }
+    return s;
+  }
   if (input.left) s.cx = Math.max(0, s.cx - 1);
   if (input.right) s.cx = Math.min(W - 1, s.cx + 1);
   if (input.up) s.cy = Math.max(0, s.cy - 1);
   if (input.down) s.cy = Math.min(H - 1, s.cy + 1);
   if (input.tool1) s.tool = CANAL;
   if (input.tool2) s.tool = FIELD;
-  if (input.toggle) s.tool = s.tool === CANAL ? FIELD : CANAL;
+  if (input.tool3) s.tool = REMOVE;
+  if (input.toggle) s.tool = s.tool === CANAL ? FIELD : s.tool === FIELD ? REMOVE : CANAL;
   if (input.remove) {
     var ri = s.cy * W + s.cx;
     if (s.grid[ri] === CANAL || s.grid[ri] === FIELD) { s.grid[ri] = EMPTY; s.events.push('remove'); s.water = computeWater(s); }
@@ -120,7 +134,8 @@ function step(s, input, dt) {
   return s;
 }
 
-var GameConst = { W: W, H: H, EMPTY: EMPTY, ROCK: ROCK, CANAL: CANAL, FIELD: FIELD, SPRING: SPRING, COST: COST,
-  SEASON_LEN: SEASON_LEN, SEASONS: SEASONS, LEAK: LEAK, YIELD: YIELD, baseFlow: baseFlow, taxFor: taxFor };
+var GameConst = { W: W, H: H, EMPTY: EMPTY, ROCK: ROCK, CANAL: CANAL, FIELD: FIELD, SPRING: SPRING, REMOVE: REMOVE, COST: COST,
+  SEASON_LEN: SEASON_LEN, SEASONS: SEASONS, LEAK: LEAK, YIELD: YIELD, TAX_BASE: TAX_BASE, TAX_STEP: TAX_STEP, START_COINS: START_COINS,
+  baseFlow: baseFlow, taxFor: taxFor };
 if (typeof module !== 'undefined') module.exports = { createState: createState, step: step, computeWater: computeWater, C: GameConst };
 if (typeof window !== 'undefined') window.GameLogic = { createState: createState, step: step, computeWater: computeWater, C: GameConst };

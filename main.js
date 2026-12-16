@@ -1,18 +1,35 @@
 // Kanal Payı — döngü, girdi, ses.
 function bootstrap() {
-  var DT = 1 / 60, TILE = 48, OY = 56, VW = 480, VH = 440;
+  var DT = 1 / 60, TILE = 48, OY = 56, VW = 480, VH = 528; // 440 oyun + 88 kural şeridi
   var canvas = document.getElementById('c');
   var ctx = canvas.getContext('2d');
   var L = window.GameLogic, R = window.GameRender;
   var state = L.createState((Date.now() & 0x7fffffff) || 7);
   var best = 0, muted = false, actx = null;
   try { best = parseInt(localStorage.getItem('kanal-payi-best'), 10) || 0; } catch (e) { best = 0; }
-  var KEYS = ['left', 'right', 'up', 'down', 'action', 'restart', 'tool1', 'tool2', 'toggle', 'remove'];
+  var KEYS = ['left', 'right', 'up', 'down', 'action', 'restart', 'tool1', 'tool2', 'tool3', 'toggle', 'remove'];
   var held = {};
   KEYS.forEach(function (k) { held[k] = false; });
   var queue = []; // her adımda tek tuş işlenir, hızlı basışlar kaybolmaz
   var tap = null, shake = 0, particles = [];
-  var view = { tile: TILE, ox: 0, oy: OY, w: VW, h: VH, shake: 0, particles: particles, best: 0, muted: false };
+  var view = { tile: TILE, ox: 0, oy: OY, w: VW, h: VH, shake: 0, particles: particles, best: 0, muted: false, touch: false, tax: 0 };
+  // Dokunmatik cihazda yazılar dokunuşu anlatır; ilk dokunuş da bunu açar.
+  try { view.touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); } catch (e) { view.touch = false; }
+  var RULES = ['Su yalnızca kanaldan gelir; kaynak yanı sulamaz.', 'Her kanal 0,25 su sızdırır; su azsa verim düşer.',
+    'Kırmızı çizgi = kuru · Sezon sonu vergi · 10 sezon'];
+  function applyDevice() {
+    view.intro = ['Soldaki mavi kare su kaynağı.', 'Kaynaktan kanal çek, kanalın yanına tarla kur.',
+      'Tarla yalnızca kanaldan su alır.', 'Her kanal karesi su sızdırır: ağı kısa tut.',
+      'Islak tarla akçe üretir. Her sezon (20 sn)', 'sonunda vergi ödenir. 10 sezon dayan.',
+      'Saat ilk yerleştirmeyle başlar.',
+      view.touch ? 'Kareye dokun: koy · Alttaki düğmeler: araç' : 'Oklar/WASD: imleç · Boşluk: koy · 1/2/3: araç'];
+    view.controls = view.touch ? 'Kareye dokun: seçili aracı koy · alttan araç seç' : 'Oklar: imleç · Boşluk: koy · 1/2/3: araç · R';
+    var p = document.getElementById('yardim');
+    if (p) p.textContent = view.touch
+      ? 'Kareye dokun: seçili aracı koy · Alttaki düğmeler: Kanal / Tarla / Kaldır'
+      : 'Oklar/WASD: imleç · 1/2/3 veya Tab: kanal/tarla/kaldır · Boşluk: yerleştir · E: kaldır · R: yeniden · M: ses';
+  }
+  applyDevice();
 
   function initAudio() {
     if (actx) return;
@@ -57,6 +74,7 @@ function bootstrap() {
     if (k === 'r') return 'restart';
     if (k === '1') return 'tool1';
     if (k === '2') return 'tool2';
+    if (k === '3') return 'tool3';
     if (k === 'tab' || k === 'q') return 'toggle';
     if (k === 'backspace' || k === 'delete' || k === 'e') return 'remove';
     if (k === 'm') return 'mute';
@@ -76,11 +94,12 @@ function bootstrap() {
   });
   canvas.addEventListener('pointerdown', function (e) {
     initAudio();
+    if (e.pointerType === 'touch' && !view.touch) { view.touch = true; applyDevice(); }
     var r = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0, width: VW, height: VH };
     var x = (e.clientX - r.left) * VW / (r.width || VW), y = (e.clientY - r.top) * VH / (r.height || VH);
     var ty = Math.floor((y - OY) / TILE);
-    if (state.status !== 'playing') tap = { x: -1, y: -1 };
-    else if (ty >= state.H) tap = { tool: x < VW / 2 ? 2 : 3 };
+    if (state.status !== 'playing' || state.intro) tap = { x: -1, y: -1 };
+    else if (ty === state.H) tap = { tool: x < VW / 3 ? 2 : x < VW * 2 / 3 ? 3 : 5 };
     else if (ty >= 0) tap = { x: Math.floor(x / TILE), y: ty };
     else tap = null;
   });
@@ -108,7 +127,8 @@ function bootstrap() {
       if (p.life <= 0) particles.splice(i, 1);
     }
     shake = Math.max(0, shake - DT * n);
-    view.shake = shake; view.best = best; view.muted = muted;
+    view.shake = shake; view.best = best; view.muted = muted; view.tax = L.C.taxFor(state.season);
+    view.help = [state.started ? view.controls : 'Kaynağın yanına kanal koy, kanalın yanına tarla.'].concat(RULES);
     R.draw(ctx, state, view);
     window.requestAnimationFrame(frame);
   }
