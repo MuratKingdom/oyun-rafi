@@ -8,7 +8,17 @@ function bootstrap() {
   var input = { action: false, restart: false };
   var seed = (Date.now() & 0xffff) + 1;
   var state = Logic.createState(seed);
-  var best = 0, muted = false, started = false, overAt = 0;
+  var best = 0, muted = false, overAt = 0;
+  // Dokunmatik cihazda yardım yazısı dokunuşa göre yazılır.
+  var touch = false;
+  try { touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); } catch (e) { touch = false; }
+  // Aynı karede basılıp bırakılan hızlı dokunuş kaçmasın diye basış bir kare tutulur.
+  var tapPending = false;
+  function touchHelp() {
+    var el = document.getElementById('yardim');
+    if (touch && el && el !== canvas) el.textContent = 'Ekrana dokun: sarkaçtan bırak — yeşil platforma in. Ortasına inersen +2. Kaybedince dokun: yeniden başla.';
+  }
+  touchHelp();
   var particles = [], shake = 0, audio = null, acc = 0, last = 0;
   try { best = parseInt(localStorage.getItem('sarkac-best'), 10) || 0; } catch (e) { best = 0; }
 
@@ -41,13 +51,14 @@ function bootstrap() {
   function restart() {
     seed += 1;
     state = Logic.createState(seed);
+    Logic.start(state); // yeniden başlatmayı oyuncu seçti, hazır ekranı atlanır
     input.action = false;
+    tapPending = false;
     input.restart = false;
   }
   function onKeyDown(e) {
     var k = e.key;
     ensureAudio();
-    started = true;
     if (k === 'm' || k === 'M') { muted = !muted; return; }
     if (k === 'r' || k === 'R') {
       if (state.status === 'over') restart();
@@ -58,6 +69,7 @@ function bootstrap() {
       if (e.preventDefault) e.preventDefault();
       if (state.status === 'over') { if (performance.now() - overAt > 400) restart(); return; }
       input.action = true;
+      tapPending = true;
     }
   }
   function onKeyUp(e) {
@@ -65,13 +77,15 @@ function bootstrap() {
   }
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
-  canvas.addEventListener('pointerdown', function () {
+  // Telefonda canvas ekranın yalnızca bir şeridi; boş alana dokunmak da bırakır.
+  document.addEventListener('pointerdown', function (e) {
     ensureAudio();
-    started = true;
+    if (e && e.pointerType === 'touch' && !touch) { touch = true; touchHelp(); }
     if (state.status === 'over') { if (performance.now() - overAt > 400) restart(); return; }
     input.action = true;
+    tapPending = true;
   });
-  canvas.addEventListener('pointerup', function () { input.action = false; });
+  document.addEventListener('pointerup', function () { input.action = false; });
 
   function handleEvents() {
     var ev = state.events;
@@ -91,7 +105,8 @@ function bootstrap() {
     state.events.length = 0;
   }
   function tick() {
-    Logic.step(state, input, DT);
+    Logic.step(state, { action: input.action || tapPending }, DT);
+    tapPending = false;
     handleEvents();
     // tek basışlık girdi: basılı kalsa da yalnızca kenar sayılır (logic.prevAction)
     for (var i = particles.length - 1; i >= 0; i--) {
@@ -108,7 +123,7 @@ function bootstrap() {
     var n = 0;
     while (acc >= DT && n < 5) { tick(); acc -= DT; n++; }
     if (n === 5) acc = 0;
-    Render.draw(ctx, state, { best: best, muted: muted, started: started, particles: particles, shake: shake });
+    Render.draw(ctx, state, { best: best, muted: muted, touch: touch, levelTime: Logic.LEVEL_TIME, particles: particles, shake: shake });
     window.requestAnimationFrame(frame);
   }
   window.__sarkacState = function () { return state; };

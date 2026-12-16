@@ -46,32 +46,61 @@ function draw(ctx, s, view) {
   ctx.arc(s.ball.x, s.ball.y, 10, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
-  // HUD
-  ctx.font = '20px system-ui, sans-serif';
+  // HUD — telefonda canvas yaklaşık yarı boyuta ölçeklenir, yazılar en az 26px
+  var touch = !!view.touch;
+  var tap = touch ? 'Dokun' : 'Boşluk';
+  ctx.font = '26px system-ui, sans-serif';
   ctx.fillStyle = '#e6eaf2';
   ctx.textAlign = 'left';
-  ctx.fillText('Skor: ' + s.score, 16, 30);
-  ctx.fillText('En yüksek: ' + (view.best || 0), 16, 56);
-  ctx.textAlign = 'right';
-  ctx.fillText(view.muted ? 'Ses kapalı (M)' : 'Ses açık (M)', 784, 30);
-  if (s.status === 'playing') {
-    var f = Math.max(0, s.timeLeft) / 8;
+  ctx.fillText('Skor: ' + s.score, 16, 34);
+  ctx.fillText('En yüksek: ' + (view.best || 0), 16, 66);
+  if (!touch) {
+    ctx.textAlign = 'right';
+    ctx.fillText(view.muted ? 'Ses kapalı (M)' : 'Ses açık (M)', 784, 34);
+  }
+  var lt = view.levelTime || 8;
+  if (s.status !== 'over') {
+    var f = Math.max(0, s.timeLeft) / lt;
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#8b94a8';
+    ctx.fillText('Süre', 290, 34);
+    ctx.fillStyle = '#2a3142';
+    ctx.fillRect(300, 16, 200, 14);
     ctx.fillStyle = f < 0.3 ? '#e5484d' : '#3b82f6';
-    ctx.fillRect(300, 14, 200 * f, 8);
+    ctx.fillRect(300, 16, 200 * f, 14);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#e6eaf2';
+    ctx.fillText(Math.max(0, s.timeLeft).toFixed(1) + ' sn', 510, 34);
+  }
+  if (s.status === 'ready') {
+    ctx.fillStyle = 'rgba(8,10,16,0.82)';
+    ctx.fillRect(240, 92, 544, 172);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#e6eaf2';
+    ctx.font = '28px system-ui, sans-serif';
+    ctx.fillText('Topu doğru anda bırak,', 512, 130);
+    ctx.fillText('yeşil platformun üstüne in.', 512, 164);
+    ctx.fillStyle = '#8b94a8';
+    ctx.font = '26px system-ui, sans-serif';
+    ctx.fillText('Her atış için ' + lt + ' saniyen var.', 512, 198);
+    ctx.fillStyle = '#f5b942';
+    ctx.font = 'bold 28px system-ui, sans-serif';
+    ctx.fillText((touch ? 'Başlamak için dokun' : 'Başlamak için Boşluk'), 512, 244);
+  } else if (s.status === 'playing') {
     ctx.textAlign = 'center';
     ctx.fillStyle = '#8b94a8';
-    ctx.font = '16px system-ui, sans-serif';
-    ctx.fillText(view.started ? 'Boşluk / tık: bırak' : 'Başlamak için bir tuşa bas — sonra boşlukla bırak', 400, 490);
+    ctx.font = '26px system-ui, sans-serif';
+    ctx.fillText(tap + ': topu bırak — yeşile in', 400, 492);
   } else {
     ctx.fillStyle = 'rgba(0,0,0,0.6)';
-    ctx.fillRect(0, 180, 800, 140);
+    ctx.fillRect(0, 170, 800, 150);
     ctx.textAlign = 'center';
     ctx.fillStyle = '#ff7b80';
-    ctx.font = '32px system-ui, sans-serif';
-    ctx.fillText(s.overReason, 400, 240);
+    ctx.font = '36px system-ui, sans-serif';
+    ctx.fillText(s.overReason, 400, 230);
     ctx.fillStyle = '#e6eaf2';
-    ctx.font = '18px system-ui, sans-serif';
-    ctx.fillText('Skor ' + s.score + ' — R / boşluk / tık: yeniden başla', 400, 285);
+    ctx.font = '26px system-ui, sans-serif';
+    ctx.fillText('Skor ' + s.score + ' — ' + (touch ? 'dokun' : 'R / Boşluk') + ': yeniden başla', 400, 282);
   }
 }
 if (typeof module !== 'undefined') module.exports = { draw: draw };

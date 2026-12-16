@@ -6,14 +6,14 @@
 <title>Sarkaç Atlayışı</title>
 <style>
   html, body { margin: 0; background: #0b0e14; color: #e6eaf2; font-family: system-ui, sans-serif; }
-  body { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; }
+  body { touch-action: none; user-select: none; -webkit-user-select: none; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; }
   canvas { max-width: 100vw; height: auto; background: #10151f; touch-action: none; }
-  p { margin: 8px; color: #8b94a8; font-size: 14px; }
+  p { margin: 8px 16px; color: #8b94a8; font-size: 15px; text-align: center; }
 </style>
 </head>
 <body>
 <canvas id="c" width="800" height="500"></canvas>
-<p>Boşluk / tık: sarkaçtan bırak — yeşil platforma in. R: yeniden başla, M: ses.</p>
+<p id="yardim">Boşluk / dokun: sarkaçtan bırak — yeşil platforma in. Ortasına inersen +2. R: yeniden başla, M: ses.</p>
 <script src="logic.js"></script>
 <script src="render.js"></script>
 <script src="main.js"></script>
