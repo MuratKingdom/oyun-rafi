@@ -6,13 +6,13 @@
 <title>Komşu Bahçe</title>
 <style>
   html,body{margin:0;background:#10161d;color:#cbd5e1;font-family:system-ui,sans-serif;text-align:center}
-  canvas{display:block;margin:8px auto 0;max-width:100%;height:auto;touch-action:manipulation}
+  canvas{display:block;margin:8px auto 0;max-width:100%;max-height:calc(100vh - 48px);width:auto;height:auto;touch-action:manipulation}
   p{margin:6px 0;font-size:14px}
 </style>
 </head>
 <body>
-<canvas id="game" width="480" height="640"></canvas>
-<p>Oklar/WASD: imleç · Boşluk/tık: yerleştir · R: yeniden · M: ses</p>
+<canvas id="game" width="480" height="664"></canvas>
+<p id="yardim">Oklar/WASD: imleç · Boşluk/tık: yerleştir · R: yeniden · M: ses</p>
 <script>
 // Komşu Bahçe — saf oyun mantığı (DOM yok).
 (function () {
@@ -36,7 +36,8 @@
     var s = {
       seed: seed, rs: seed | 0, time: 0, status: 'playing', overReason: '',
       score: 0, placed: 0, cursor: 12, board: [], queue: [], tileTimer: TILE_TIME,
-      prev: emptyPrev(), flash: 0, lastGain: 0, lastIdx: -1, msg: '', event: '', eventSeq: 0
+      prev: emptyPrev(), flash: 0, lastGain: 0, lastIdx: -1, msg: '', event: '', eventSeq: 0,
+      intro: true // açılış ekranı: kapatılana kadar süre işlemez, parça konmaz
     };
     for (var i = 0; i < CELLS; i++) s.board.push(-1);
     fillQueue(s);
@@ -71,7 +72,20 @@
         np.prev = cur;
         Object.keys(s).forEach(function (k) { delete s[k]; });
         Object.keys(np).forEach(function (k) { s[k] = np[k]; });
+        s.intro = false;
       }
+      return;
+    }
+    if (e.restart) {
+      var rs = createState(s.seed + 1);
+      rs.prev = cur; rs.intro = false;
+      Object.keys(s).forEach(function (k) { delete s[k]; });
+      Object.keys(rs).forEach(function (k) { s[k] = rs[k]; });
+      return;
+    }
+    // İlk Boşluk / dokunuş yalnızca açılış ekranını kapatır; süre ondan sonra işler.
+    if (s.intro) {
+      if (e.action || (typeof input.cell === 'number' && input.cell >= 0)) { s.intro = false; fire(s, 'begin'); }
       return;
     }
 
@@ -115,7 +129,7 @@
 // Komşu Bahçe — yalnızca çizim.
 (function () {
   'use strict';
-  var GX = 40, GY = 160, CS = 80, N = 5;
+  var GX = 40, GY = 160, CS = 80, N = 5, VW = 480, VH = 664; // 560'ın altı: simgeli kural şeridi
   var COL = ['#58b368', '#4a90d9', '#e8b93c'];
   var NAMES = ['Tarla', 'Kuyu', 'Kovan'];
 
@@ -150,18 +164,21 @@
 
   function draw(ctx, s, view) {
     view = view || {};
+    var touch = !!view.touch;
     ctx.fillStyle = '#1b2430';
-    ctx.fillRect(0, 0, 480, 640);
+    ctx.fillRect(0, 0, VW, VH);
     ctx.textAlign = 'left';
     ctx.fillStyle = '#e8eef5';
     ctx.font = 'bold 20px system-ui, sans-serif';
     ctx.fillText('Komşu Bahçe', 40, 30);
     ctx.font = '16px system-ui, sans-serif';
-    ctx.fillText('Puan: ' + s.score, 40, 58);
-    var nextQ = 5 * (Math.floor(s.placed / 5) + 1);
-    var q = s.placed >= 25 ? 60 : (view.quota ? view.quota[nextQ] : nextQ);
-    ctx.fillText('Yerleşim: ' + s.placed + '/25   Kota (' + nextQ + '.): ' + q, 40, 82);
-    ctx.fillText('Rekor: ' + (view.best || 0), 40, 106);
+    ctx.fillText('Puan: ' + s.score + '   Rekor: ' + (view.best || 0), 40, 58);
+    var nextQ = Math.min(25, 5 * (Math.floor(s.placed / 5) + 1));
+    var q = view.quota ? view.quota[nextQ] : nextQ;
+    ctx.fillText('Yerleşim: ' + s.placed + '/25', 40, 82);
+    ctx.fillStyle = s.score >= q ? '#9be3a8' : '#ffd27a';
+    ctx.fillText('Kota: ' + nextQ + '. parçada ' + q + ' puan', 40, 106);
+    ctx.fillStyle = '#e8eef5';
 
     // sıradaki parçalar
     ctx.textAlign = 'right';
@@ -172,14 +189,16 @@
       tile(ctx, qt, 360 + i * 44, 56, i === 0 ? 17 : 12);
     }
     ctx.textAlign = 'left';
-    if (s.queue[0] !== undefined) ctx.fillText(NAMES[s.queue[0]], 345, 92);
+    if (s.queue[0] !== undefined) { ctx.fillStyle = COL[s.queue[0]]; ctx.font = 'bold 16px system-ui, sans-serif'; ctx.fillText(NAMES[s.queue[0]], 345, 94); }
 
-    // süre çubuğu
+    // süre çubuğu (parça başına)
     var frac = Math.max(0, Math.min(1, s.tileTimer / (view.tileTime || 12)));
+    ctx.fillStyle = '#e8eef5'; ctx.font = '15px system-ui, sans-serif'; ctx.textAlign = 'left';
+    ctx.fillText('Süre ' + Math.ceil(s.tileTimer) + ' sn', 40, 134);
     ctx.fillStyle = '#33404f';
-    ctx.fillRect(40, 124, 400, 10);
+    ctx.fillRect(130, 124, 310, 12);
     ctx.fillStyle = frac < 0.3 ? '#e0584f' : '#8fd0a0';
-    ctx.fillRect(40, 124, 400 * frac, 10);
+    ctx.fillRect(130, 124, 310 * frac, 12);
 
     // ızgara
     for (var c = 0; c < 25; c++) {
@@ -197,7 +216,7 @@
       if (view.preview !== undefined) {
         ctx.fillStyle = '#fff';
         ctx.textAlign = 'center';
-        ctx.font = 'bold 14px system-ui, sans-serif';
+        ctx.font = 'bold 16px system-ui, sans-serif';
         ctx.fillText((view.preview >= 0 ? '+' : '') + view.preview, cx + CS / 2, cy + CS - 6);
       }
     }
@@ -218,11 +237,26 @@
       ctx.fillText(s.msg || ((s.lastGain >= 0 ? '+' : '') + s.lastGain), fx + CS / 2, fy + CS / 2 - 20 * (0.35 - s.flash) / 0.35);
     }
 
+    legend(ctx, 572);
+    if (view.muted) { ctx.textAlign = 'right'; ctx.fillStyle = '#aab6c4'; ctx.font = '13px system-ui, sans-serif'; ctx.fillText('ses kapalı', 440, 30); }
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#aab6c4';
-    ctx.font = '13px system-ui, sans-serif';
-    ctx.fillText('Komşu başına: Tarla+Kuyu +4 · Tarla+Kovan +3 · Kuyu+Kovan -2 · aynı tür -1', 240, 580);
-    ctx.fillText('Her yerleşim +1 taban puan' + (view.muted ? '   (ses kapalı)' : ''), 240, 600);
+
+    if (s.intro && s.status === 'playing') {
+      ctx.fillStyle = 'rgba(16,22,29,0.93)';
+      ctx.fillRect(0, 0, VW, 560);
+      ctx.fillStyle = '#9be3a8'; ctx.font = 'bold 28px system-ui, sans-serif';
+      ctx.fillText('Komşu Bahçe', 240, 70);
+      ctx.fillStyle = '#e8eef5'; ctx.font = '17px system-ui, sans-serif';
+      var L1 = ['Sıradaki parçayı boş bir kareye koy.', 'Yan yana (dört yön) gelen parçalar puan verir;',
+        'puanlar aşağıdaki şeritte, simgeleriyle.', 'Her 5 parçada bir kota var: puanın',
+        'kotaya yetmezse oyun biter. 25 kareyi doldur.', 'Her parça için 12 sn süren var.',
+        touch ? 'Kareye dokun: parçayı oraya koy' : 'Oklar: imleç · Boşluk/tık: koy · R: yeniden'];
+      for (var j = 0; j < L1.length; j++) ctx.fillText(L1[j], 240, 130 + j * 34);
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 20px system-ui, sans-serif';
+      ctx.fillText(touch ? 'Başlamak için dokun' : 'Başlamak için Boşluk / tıkla', 240, 500);
+      ctx.fillStyle = '#ffd27a'; ctx.font = '22px system-ui, sans-serif';
+      ctx.fillText('↓', 240, 540);
+    }
 
     if (s.status !== 'playing') {
       ctx.fillStyle = 'rgba(10,14,20,0.82)';
@@ -231,11 +265,32 @@
       ctx.font = 'bold 26px system-ui, sans-serif';
       ctx.fillText(s.status === 'won' ? 'Bahçe tamam!' : 'Bitti', 240, 292);
       ctx.fillStyle = '#e8eef5';
-      ctx.font = '14px system-ui, sans-serif';
+      ctx.font = '15px system-ui, sans-serif';
       ctx.fillText(s.status === 'won' ? ('Tüm kareler doldu. Puan: ' + s.score) : s.overReason, 240, 326);
       ctx.fillText('Puan: ' + s.score + '   Rekor: ' + (view.best || 0), 240, 356);
-      ctx.fillText('Yeniden başlamak için R / boşluk / tıkla', 240, 394);
+      ctx.fillText(touch ? 'Yeniden başlamak için dokun' : 'Yeniden başlamak için R / boşluk / tıkla', 240, 394);
     }
+  }
+
+  // Simgeli kural şeridi: hangi simge hangi parça, hangi komşuluk kaç puan
+  function legend(ctx, y0) {
+    ctx.fillStyle = '#141c26'; ctx.fillRect(0, y0 - 12, VW, VH - y0 + 12);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.font = 'bold 16px system-ui, sans-serif';
+    for (var t = 0; t < 3; t++) {
+      tile(ctx, t, 54 + t * 140, y0 + 8, 11);
+      ctx.fillStyle = COL[t]; ctx.fillText(NAMES[t], 72 + t * 140, y0 + 9);
+    }
+    var pairs = [[0, 1, '+4'], [0, 2, '+3'], [1, 2, '−2']];
+    ctx.font = 'bold 16px system-ui, sans-serif';
+    for (var k = 0; k < 3; k++) {
+      var x = 40 + k * 140, y = y0 + 40;
+      tile(ctx, pairs[k][0], x + 10, y, 10); ctx.fillStyle = '#e8eef5'; ctx.fillText('+', x + 24, y + 1);
+      tile(ctx, pairs[k][1], x + 46, y, 10);
+      ctx.fillStyle = pairs[k][2].charAt(0) === '+' ? '#9be3a8' : '#ff8a80'; ctx.fillText(pairs[k][2], x + 62, y + 1);
+    }
+    ctx.fillStyle = '#cbd5e1'; ctx.font = '15px system-ui, sans-serif';
+    ctx.fillText('Aynı tür yan yana −1 · her parça +1 taban puan', 40, y0 + 72);
+    ctx.textBaseline = 'alphabetic';
   }
 
   var api = { draw: draw, cellAt: cellAt };
@@ -264,6 +319,14 @@
     var latch = {};
     var best = 0, muted = false, audio = null, lastSeq = 0, acc = 0, last = 0;
     try { best = parseInt(window.localStorage.getItem('komsubahce-best'), 10) || 0; } catch (err) { best = 0; }
+    // Dokunmatik cihazda yazılar dokunuşu anlatır (ilk dokunuş da açar)
+    var touch = false;
+    try { touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); } catch (err) { touch = false; }
+    function applyDevice() {
+      var p = document.getElementById('yardim');
+      if (p) p.textContent = touch ? 'Kareye dokun: sıradaki parçayı oraya koy' : 'Oklar/WASD: imleç · Boşluk/tık: yerleştir · R: yeniden · M: ses';
+    }
+    applyDevice();
 
     function initAudio() {
       if (audio) return;
@@ -309,9 +372,11 @@
     if (canvas.addEventListener) {
       canvas.addEventListener('pointerdown', function (e) {
         initAudio();
+        if (e.pointerType === 'touch' && !touch) { touch = true; applyDevice(); }
         if (state.status !== 'playing') { latch.restart = true; return; }
-        var r = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0, width: 480, height: 640 };
-        var x = (e.clientX - r.left) * (480 / (r.width || 480)), y = (e.clientY - r.top) * (640 / (r.height || 640));
+        if (state.intro) { latch.action = true; return; }
+        var r = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0, width: 480, height: 664 };
+        var x = (e.clientX - r.left) * (480 / (r.width || 480)), y = (e.clientY - r.top) * (664 / (r.height || 664));
         var c = R.cellAt(x, y);
         if (c >= 0) latch.cell = c;
       });
@@ -337,7 +402,7 @@
       if (steps === 5) acc = 0;
       if (state.score > best && state.status === 'playing') { /* rekor sadece bitişte kaydedilir */ }
       sfx();
-      var view = { best: Math.max(best, state.score), muted: muted, quota: L.QUOTA, tileTime: L.TILE_TIME };
+      var view = { best: Math.max(best, state.score), muted: muted, quota: L.QUOTA, tileTime: L.TILE_TIME, touch: touch };
       if (state.board[state.cursor] < 0 && state.queue.length) view.preview = L.gainAt(state.board, state.cursor, state.queue[0]);
       R.draw(ctx, state, view);
       window.requestAnimationFrame(frame);
