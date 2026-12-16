@@ -48,21 +48,55 @@
 
     var trees = 0;
     for (var n = 0; n < s.type.length; n++) if (s.type[n] === 1) trees++;
-    ctx.textAlign = 'left'; ctx.fillStyle = '#e8f0e0'; ctx.font = 'bold 16px system-ui, sans-serif';
-    ctx.fillText('Ağaç ' + trees + '   Odun ' + s.wood + '   Dalga ' + s.wave + '/8   Skor ' + s.score + '   En iyi ' + view.best, 10, 22);
+    var touch = !!view.touch, act = touch ? 'dokun' : 'tıkla / Boşluk';
+    ctx.textAlign = 'left'; ctx.fillStyle = trees < 18 ? '#ffb070' : '#e8f0e0'; ctx.font = 'bold 17px system-ui, sans-serif';
+    ctx.fillText('Ağaç ' + trees + ' (en az 14)   Kova ' + s.buckets + '   Dalga ' + s.wave + '/8', 10, 22);
     var label = s.phase === 'calm' ? 'Hazırlık: ' + Math.max(0, s.phaseT).toFixed(1) + ' sn'
-      : s.phase === 'warn' ? 'Kırmızı ağaç tutuşacak: ' + Math.max(0, s.phaseT).toFixed(1) + ' sn' : 'Yangın sürüyor';
-    ctx.fillStyle = s.phase === 'calm' ? '#9fc48a' : '#ff9a70'; ctx.font = '14px system-ui, sans-serif';
-    ctx.fillText(label + (view.muted ? '   (ses kapalı)' : ''), 10, 44);
+      : s.phase === 'warn' ? 'Tutuşmaya: ' + Math.max(0, s.phaseT).toFixed(1) + ' sn' : 'Yangın sürüyor';
+    ctx.fillStyle = s.phase === 'calm' ? '#9fc48a' : '#ff9a70'; ctx.font = '15px system-ui, sans-serif';
+    ctx.fillText(label + (view.muted ? '  (ses kapalı)' : ''), 10, 45);
+    ctx.textAlign = 'right'; ctx.fillStyle = '#cfe3c0';
+    ctx.fillText('Skor ' + s.score + ' · En iyi ' + view.best, view.w - 10, 45);
 
-    if (s.status !== 'playing') {
+    // Alt şerit: o anki aşamanın kuralı (oyunun asıl fikri hep ekranda)
+    var by = oy + H * T, hint, hc = '#cfe3c0';
+    if (s.msgT > 0 && s.msg) { hint = s.msg; hc = '#ff9a70'; }
+    else if (s.phase === 'calm') hint = 'Hazırlık: birazdan bir ağaç kırmızı işaretlenecek';
+    else if (s.phase === 'warn') { hint = 'Kırmızı ağacın çevresini kes: ateş boşluğu geçemez'; hc = '#ffd0a0'; }
+    else hint = s.buckets > 0 ? 'Yanan kareye ' + act + ': 1 kova ile söndür' : 'Kova bitti: ateşin önündeki ağaçları kes';
+    ctx.fillStyle = '#0b120a'; ctx.fillRect(0, by, view.w, view.h - by);
+    ctx.textAlign = 'center'; ctx.fillStyle = hc; ctx.font = 'bold 15px system-ui, sans-serif';
+    ctx.fillText(hint, view.w / 2, by + 27);
+
+    if (s.status === 'ready') {
+      var lines = [
+        ['Kırmızı çerçeveli ağaç birazdan tutuşur.', '#ffd0a0'],
+        ['Çevresindeki ağaçları kes:', '#fff'],
+        ['ateş, kesilmiş boşluğu geçemez.', '#fff'],
+        ['Yanan kareyi kova ile söndür (1 kova).', '#9fd0ff'],
+        ['Kova az: 2 ile başlarsın, her yangın +1.', '#9fd0ff'],
+        ['14 ağaçtan az kalırsa kaybedersin.', '#fff'],
+        ['8 yangını atlat!', '#8bff8b']
+      ];
+      ctx.fillStyle = 'rgba(0,0,0,0.78)'; ctx.fillRect(16, oy + 14, view.w - 32, 356);
+      ctx.textAlign = 'center'; ctx.fillStyle = '#ffb070'; ctx.font = 'bold 26px system-ui, sans-serif';
+      ctx.fillText('Yangın Kuşağı', view.w / 2, oy + 50);
+      ctx.font = '17px system-ui, sans-serif';
+      for (var li = 0; li < lines.length; li++) { ctx.fillStyle = lines[li][1]; ctx.fillText(lines[li][0], view.w / 2, oy + 86 + li * 26); }
+      ctx.fillStyle = '#cfe3c0'; ctx.font = '15px system-ui, sans-serif';
+      ctx.fillText(touch ? 'Kareye dokun: ağacı kes / ateşi söndür' : 'Oklar/WASD + Boşluk, ya da kareye tıkla', view.w / 2, oy + 290);
+      ctx.fillStyle = '#ffe14a'; ctx.font = 'bold 20px system-ui, sans-serif';
+      ctx.fillText(touch ? 'Başlamak için dokun' : 'Başlamak için Boşluk / tıkla', view.w / 2, oy + 336);
+    }
+
+    if (s.status === 'over' || s.status === 'won') {
       ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, oy + 110, view.w, 130);
       ctx.textAlign = 'center'; ctx.fillStyle = s.status === 'won' ? '#8bff8b' : '#ff8a70';
       ctx.font = 'bold 24px system-ui, sans-serif';
       ctx.fillText(s.status === 'won' ? 'Kazandın!' : 'Kaybettin', view.w / 2, oy + 150);
       ctx.fillStyle = '#fff'; ctx.font = '16px system-ui, sans-serif';
       ctx.fillText(s.overReason + ' — Skor ' + s.score, view.w / 2, oy + 182);
-      ctx.fillText('R / Boşluk / dokun: yeniden başla', view.w / 2, oy + 212);
+      ctx.fillText(touch ? 'Yeniden başlamak için dokun' : 'R / Boşluk / tıkla: yeniden başla', view.w / 2, oy + 212);
     }
   }
   var api = { draw: draw };
