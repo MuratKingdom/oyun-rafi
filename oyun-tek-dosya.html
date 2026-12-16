@@ -6,14 +6,14 @@
 <title>Sarkaç Atlayışı</title>
 <style>
   html, body { margin: 0; background: #0b0e14; color: #e6eaf2; font-family: system-ui, sans-serif; }
-  body { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; }
+  body { touch-action: none; user-select: none; -webkit-user-select: none; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; }
   canvas { max-width: 100vw; height: auto; background: #10151f; touch-action: none; }
-  p { margin: 8px; color: #8b94a8; font-size: 14px; }
+  p { margin: 8px 16px; color: #8b94a8; font-size: 15px; text-align: center; }
 </style>
 </head>
 <body>
 <canvas id="c" width="800" height="500"></canvas>
-<p>Boşluk / tık: sarkaçtan bırak — yeşil platforma in. R: yeniden başla, M: ses.</p>
+<p id="yardim">Boşluk / dokun: sarkaçtan bırak — yeşil platforma in. Ortasına inersen +2. R: yeniden başla, M: ses.</p>
 <script>
 'use strict';
 // Sarkaç Atlayışı — saf oyun mantığı (DOM yok, canvas yok).
@@ -62,7 +62,7 @@ function createState(seed) {
   var s = {
     seed: seed,
     rs: seed | 0,
-    status: 'playing',
+    status: 'ready', // oyuncu ilk kez basana kadar hiçbir şey işlemez
     overReason: '',
     score: 0,
     time: 0,
@@ -97,7 +97,20 @@ function land(s) {
   attach(s);
 }
 
+// Hazır ekranından oyuna geçer. Süre ancak bundan sonra akar.
+function start(s) {
+  if (s.status === 'ready') s.status = 'playing';
+  return s;
+}
+
 function step(s, input, dt) {
+  if (s.status === 'ready') {
+    // İlk basış yalnızca başlatır, topu bırakmaz (girdi tüketilir).
+    var first = !!input.action && !s.prevAction;
+    s.prevAction = !!input.action;
+    if (first) start(s);
+    return s;
+  }
   if (s.status !== 'playing') return s;
   s.time += dt;
   var press = !!input.action && !s.prevAction;
@@ -143,8 +156,8 @@ function step(s, input, dt) {
   return s;
 }
 
-if (typeof module !== 'undefined') module.exports = { createState: createState, step: step };
-if (typeof window !== 'undefined') window.GameLogic = { createState: createState, step: step };
+if (typeof module !== 'undefined') module.exports = { createState: createState, step: step, start: start, LEVEL_TIME: LEVEL_TIME };
+if (typeof window !== 'undefined') window.GameLogic = { createState: createState, step: step, start: start, LEVEL_TIME: LEVEL_TIME };
 
 </script>
 <script>
@@ -196,32 +209,61 @@ function draw(ctx, s, view) {
   ctx.arc(s.ball.x, s.ball.y, 10, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
-  // HUD
-  ctx.font = '20px system-ui, sans-serif';
+  // HUD — telefonda canvas yaklaşık yarı boyuta ölçeklenir, yazılar en az 26px
+  var touch = !!view.touch;
+  var tap = touch ? 'Dokun' : 'Boşluk';
+  ctx.font = '26px system-ui, sans-serif';
   ctx.fillStyle = '#e6eaf2';
   ctx.textAlign = 'left';
-  ctx.fillText('Skor: ' + s.score, 16, 30);
-  ctx.fillText('En yüksek: ' + (view.best || 0), 16, 56);
-  ctx.textAlign = 'right';
-  ctx.fillText(view.muted ? 'Ses kapalı (M)' : 'Ses açık (M)', 784, 30);
-  if (s.status === 'playing') {
-    var f = Math.max(0, s.timeLeft) / 8;
+  ctx.fillText('Skor: ' + s.score, 16, 34);
+  ctx.fillText('En yüksek: ' + (view.best || 0), 16, 66);
+  if (!touch) {
+    ctx.textAlign = 'right';
+    ctx.fillText(view.muted ? 'Ses kapalı (M)' : 'Ses açık (M)', 784, 34);
+  }
+  var lt = view.levelTime || 8;
+  if (s.status !== 'over') {
+    var f = Math.max(0, s.timeLeft) / lt;
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#8b94a8';
+    ctx.fillText('Süre', 290, 34);
+    ctx.fillStyle = '#2a3142';
+    ctx.fillRect(300, 16, 200, 14);
     ctx.fillStyle = f < 0.3 ? '#e5484d' : '#3b82f6';
-    ctx.fillRect(300, 14, 200 * f, 8);
+    ctx.fillRect(300, 16, 200 * f, 14);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#e6eaf2';
+    ctx.fillText(Math.max(0, s.timeLeft).toFixed(1) + ' sn', 510, 34);
+  }
+  if (s.status === 'ready') {
+    ctx.fillStyle = 'rgba(8,10,16,0.82)';
+    ctx.fillRect(240, 92, 544, 172);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#e6eaf2';
+    ctx.font = '28px system-ui, sans-serif';
+    ctx.fillText('Topu doğru anda bırak,', 512, 130);
+    ctx.fillText('yeşil platformun üstüne in.', 512, 164);
+    ctx.fillStyle = '#8b94a8';
+    ctx.font = '26px system-ui, sans-serif';
+    ctx.fillText('Her atış için ' + lt + ' saniyen var.', 512, 198);
+    ctx.fillStyle = '#f5b942';
+    ctx.font = 'bold 28px system-ui, sans-serif';
+    ctx.fillText((touch ? 'Başlamak için dokun' : 'Başlamak için Boşluk'), 512, 244);
+  } else if (s.status === 'playing') {
     ctx.textAlign = 'center';
     ctx.fillStyle = '#8b94a8';
-    ctx.font = '16px system-ui, sans-serif';
-    ctx.fillText(view.started ? 'Boşluk / tık: bırak' : 'Başlamak için bir tuşa bas — sonra boşlukla bırak', 400, 490);
+    ctx.font = '26px system-ui, sans-serif';
+    ctx.fillText(tap + ': topu bırak — yeşile in', 400, 492);
   } else {
     ctx.fillStyle = 'rgba(0,0,0,0.6)';
-    ctx.fillRect(0, 180, 800, 140);
+    ctx.fillRect(0, 170, 800, 150);
     ctx.textAlign = 'center';
     ctx.fillStyle = '#ff7b80';
-    ctx.font = '32px system-ui, sans-serif';
-    ctx.fillText(s.overReason, 400, 240);
+    ctx.font = '36px system-ui, sans-serif';
+    ctx.fillText(s.overReason, 400, 230);
     ctx.fillStyle = '#e6eaf2';
-    ctx.font = '18px system-ui, sans-serif';
-    ctx.fillText('Skor ' + s.score + ' — R / boşluk / tık: yeniden başla', 400, 285);
+    ctx.font = '26px system-ui, sans-serif';
+    ctx.fillText('Skor ' + s.score + ' — ' + (touch ? 'dokun' : 'R / Boşluk') + ': yeniden başla', 400, 282);
   }
 }
 if (typeof module !== 'undefined') module.exports = { draw: draw };
@@ -239,7 +281,17 @@ function bootstrap() {
   var input = { action: false, restart: false };
   var seed = (Date.now() & 0xffff) + 1;
   var state = Logic.createState(seed);
-  var best = 0, muted = false, started = false, overAt = 0;
+  var best = 0, muted = false, overAt = 0;
+  // Dokunmatik cihazda yardım yazısı dokunuşa göre yazılır.
+  var touch = false;
+  try { touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); } catch (e) { touch = false; }
+  // Aynı karede basılıp bırakılan hızlı dokunuş kaçmasın diye basış bir kare tutulur.
+  var tapPending = false;
+  function touchHelp() {
+    var el = document.getElementById('yardim');
+    if (touch && el && el !== canvas) el.textContent = 'Ekrana dokun: sarkaçtan bırak — yeşil platforma in. Ortasına inersen +2. Kaybedince dokun: yeniden başla.';
+  }
+  touchHelp();
   var particles = [], shake = 0, audio = null, acc = 0, last = 0;
   try { best = parseInt(localStorage.getItem('sarkac-best'), 10) || 0; } catch (e) { best = 0; }
 
@@ -272,13 +324,14 @@ function bootstrap() {
   function restart() {
     seed += 1;
     state = Logic.createState(seed);
+    Logic.start(state); // yeniden başlatmayı oyuncu seçti, hazır ekranı atlanır
     input.action = false;
+    tapPending = false;
     input.restart = false;
   }
   function onKeyDown(e) {
     var k = e.key;
     ensureAudio();
-    started = true;
     if (k === 'm' || k === 'M') { muted = !muted; return; }
     if (k === 'r' || k === 'R') {
       if (state.status === 'over') restart();
@@ -289,6 +342,7 @@ function bootstrap() {
       if (e.preventDefault) e.preventDefault();
       if (state.status === 'over') { if (performance.now() - overAt > 400) restart(); return; }
       input.action = true;
+      tapPending = true;
     }
   }
   function onKeyUp(e) {
@@ -296,13 +350,15 @@ function bootstrap() {
   }
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
-  canvas.addEventListener('pointerdown', function () {
+  // Telefonda canvas ekranın yalnızca bir şeridi; boş alana dokunmak da bırakır.
+  document.addEventListener('pointerdown', function (e) {
     ensureAudio();
-    started = true;
+    if (e && e.pointerType === 'touch' && !touch) { touch = true; touchHelp(); }
     if (state.status === 'over') { if (performance.now() - overAt > 400) restart(); return; }
     input.action = true;
+    tapPending = true;
   });
-  canvas.addEventListener('pointerup', function () { input.action = false; });
+  document.addEventListener('pointerup', function () { input.action = false; });
 
   function handleEvents() {
     var ev = state.events;
@@ -322,7 +378,8 @@ function bootstrap() {
     state.events.length = 0;
   }
   function tick() {
-    Logic.step(state, input, DT);
+    Logic.step(state, { action: input.action || tapPending }, DT);
+    tapPending = false;
     handleEvents();
     // tek basışlık girdi: basılı kalsa da yalnızca kenar sayılır (logic.prevAction)
     for (var i = particles.length - 1; i >= 0; i--) {
@@ -339,7 +396,7 @@ function bootstrap() {
     var n = 0;
     while (acc >= DT && n < 5) { tick(); acc -= DT; n++; }
     if (n === 5) acc = 0;
-    Render.draw(ctx, state, { best: best, muted: muted, started: started, particles: particles, shake: shake });
+    Render.draw(ctx, state, { best: best, muted: muted, touch: touch, levelTime: Logic.LEVEL_TIME, particles: particles, shake: shake });
     window.requestAnimationFrame(frame);
   }
   window.__sarkacState = function () { return state; };

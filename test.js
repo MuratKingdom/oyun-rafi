@@ -3,7 +3,7 @@ var Lg = require('./logic.js'), B = require('./bot.js');
 var fails = 0;
 function check(n, ok, info) { console.log((ok ? 'PASS ' : 'FAIL ') + n + (info ? ' — ' + info : '')); if (!ok) fails++; }
 function run(seed, frames, policy) {
-  var s = Lg.createState(seed);
+  var s = Lg.start(Lg.createState(seed));
   for (var i = 0; i < frames && s.status === 'playing'; i++) Lg.step(s, { action: policy(s, i) }, 1 / 60);
   return s;
 }
@@ -27,6 +27,18 @@ var ok3 = true, info3 = [];
 check('T3 skor artıyor', ok3, info3.join(' '));
 // T4: temiz başlangıç
 var a = JSON.stringify(Lg.createState(42)), b = JSON.stringify(Lg.createState(42));
-check('T4 yeniden başlatma temiz', a === b && Lg.createState(42).status === 'playing');
+check('T4 yeniden başlatma temiz', a === b && Lg.createState(42).status === 'ready' && Lg.start(Lg.createState(42)).status === 'playing');
+// T6: başlamadan süre akmaz, 20 sn beklemek kaybettirmez
+var s6 = Lg.createState(5), t6 = s6.timeLeft;
+for (var i6 = 0; i6 < 60 * 20; i6++) Lg.step(s6, { action: false }, 1 / 60);
+check('T6 başlamadan süre akmıyor', s6.status === 'ready' && s6.timeLeft === t6 && s6.time === 0, s6.status + ' süre=' + s6.timeLeft);
+// T7: ilk basış yalnızca başlatır, topu bırakmaz; basılı tutmak da bırakmaz
+var s7 = Lg.createState(5);
+Lg.step(s7, { action: true }, 1 / 60);
+var ok7 = s7.status === 'playing' && s7.mode === 'swing';
+for (var i7 = 0; i7 < 30; i7++) Lg.step(s7, { action: true }, 1 / 60);
+ok7 = ok7 && s7.mode === 'swing';
+Lg.step(s7, { action: false }, 1 / 60); Lg.step(s7, { action: true }, 1 / 60);
+check('T7 ilk basış başlatır, ikinci basış bırakır', ok7 && s7.mode === 'fly', s7.status + ' / ' + s7.mode);
 console.log(fails ? 'ÖZET: ' + fails + ' FAIL' : 'ÖZET: hepsi PASS');
 if (fails) process.exit(1);

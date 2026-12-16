@@ -45,7 +45,7 @@ function createState(seed) {
   var s = {
     seed: seed,
     rs: seed | 0,
-    status: 'playing',
+    status: 'ready', // oyuncu ilk kez basana kadar hiçbir şey işlemez
     overReason: '',
     score: 0,
     time: 0,
@@ -80,7 +80,20 @@ function land(s) {
   attach(s);
 }
 
+// Hazır ekranından oyuna geçer. Süre ancak bundan sonra akar.
+function start(s) {
+  if (s.status === 'ready') s.status = 'playing';
+  return s;
+}
+
 function step(s, input, dt) {
+  if (s.status === 'ready') {
+    // İlk basış yalnızca başlatır, topu bırakmaz (girdi tüketilir).
+    var first = !!input.action && !s.prevAction;
+    s.prevAction = !!input.action;
+    if (first) start(s);
+    return s;
+  }
   if (s.status !== 'playing') return s;
   s.time += dt;
   var press = !!input.action && !s.prevAction;
@@ -126,5 +139,5 @@ function step(s, input, dt) {
   return s;
 }
 
-if (typeof module !== 'undefined') module.exports = { createState: createState, step: step };
-if (typeof window !== 'undefined') window.GameLogic = { createState: createState, step: step };
+if (typeof module !== 'undefined') module.exports = { createState: createState, step: step, start: start, LEVEL_TIME: LEVEL_TIME };
+if (typeof window !== 'undefined') window.GameLogic = { createState: createState, step: step, start: start, LEVEL_TIME: LEVEL_TIME };

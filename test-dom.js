@@ -4,7 +4,8 @@ function check(n, ok, info) { console.log((ok ? 'PASS ' : 'FAIL ') + n + (info ?
 var calls = 0, rafQ = [], listeners = {}, canvasL = {};
 var ctx = new Proxy({}, { get: function (t, k) { if (k in t) return t[k]; return function () { calls++; }; }, set: function (t, k, v) { t[k] = v; return true; } });
 var canvas = { width: 800, height: 500, getContext: function () { return ctx; }, addEventListener: function (n, f) { canvasL[n] = f; } };
-global.document = { readyState: 'complete', getElementById: function () { return canvas; }, addEventListener: function () {} };
+var docL = {};
+global.document = { readyState: 'complete', getElementById: function () { return canvas; }, addEventListener: function (n, f) { docL[n] = f; } };
 global.window = {
   requestAnimationFrame: function (f) { rafQ.push(f); return rafQ.length; },
   addEventListener: function (n, f) { (listeners[n] = listeners[n] || []).push(f); }
@@ -27,10 +28,17 @@ check('T5a yükleme/bootstrap istisnasız', ok, err);
 try { frames(120); } catch (e) { ok = false; err = String(e); }
 check('T5b çizim yapılıyor', calls > 0, 'çağrı=' + calls);
 var st = global.window.__sarkacState;
+check('T5e açılışta hazır ekranı, süre akmıyor', st().status === 'ready' && st().time === 0, st().status);
 var before = JSON.stringify(st && st());
 (listeners.keydown || []).forEach(function (f) { f({ key: ' ', preventDefault: function () {} }); });
-frames(30);
-check('T5c girdi bağlı', before !== JSON.stringify(st && st()), st && st().mode);
+frames(2);
+check('T5c girdi bağlı (ilk basış başlatır, bırakmaz)', st().status === 'playing' && st().mode === 'swing' && before !== JSON.stringify(st()), st().status + ' / ' + st().mode);
+(listeners.keyup || []).forEach(function (f) { f({ key: ' ' }); });
+frames(2);
+// aynı karede bas-bırak (hızlı dokunuş) da bırakmayı tetiklemeli
+docL.pointerdown({ pointerType: 'touch' }); docL.pointerup({});
+frames(1);
+check('T5f hızlı dokunuş kaçmıyor', st().mode === 'fly', st().mode);
 var s = st(); s.status = 'over'; s.overReason = 'test';
 (listeners.keydown || []).forEach(function (f) { f({ key: 'R', preventDefault: function () {} }); });
 frames(2);
