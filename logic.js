@@ -5,13 +5,14 @@
     SUN_R: 26,        // yıldız yarıçapı
     R_MAX: 232,       // bu yarıçapı aşan gemi kopar
     R0: 130,          // başlangıç yörüngesi
-    THRUST: 70,       // itki ivmesi (px/s^2), hız yönünde (+) veya tersine (-)
+    THRUST: 30,       // itki ivmesi (px/s^2), hız yönünde (+) veya tersine (-); yarım sn basış ölümcül olmasın
     FUEL0: 100,
-    DRAIN: 4,         // ilk girdiden sonra saniyede yakıt kaybı
+    DRAIN: 1,         // ilk girdiden sonra saniyede yakıt kaybı (asıl harcama itki)
     BURN: 15,         // itki sırasında ek yakıt kaybı / sn
     PICK: 16,         // işaret toplama mesafesi
     WIN: 15,          // bu kadar işaret = kazanç
-    SUB: 4            // fizik alt adımı
+    SUB: 4,           // fizik alt adımı
+    TUT_DR: 22        // öğretici ilk işaret: yörüngenin tam karşısında, bu kadar dışarıda (kısa itkiyle ulaşılır)
   };
   function rng(s) { // mulberry32 — durum state.rng içinde
     s.rng = (s.rng + 0x6D2B79F5) | 0;
@@ -22,6 +23,11 @@
   }
   function placeBeacon(s) {
     var a0 = Math.atan2(s.y, s.x);
+    if (s.score === 0 && !s.beacon) { // ilk işaret öğretici: karşı tarafta, mevcut yörüngenin biraz dışında
+      var rt = Math.sqrt(s.x * s.x + s.y * s.y) + C.TUT_DR;
+      s.beacon = { x: Math.cos(a0 + Math.PI) * rt, y: Math.sin(a0 + Math.PI) * rt, r: rt };
+      return;
+    }
     var r = 62 + rng(s) * 150;
     var a = a0 + Math.PI * (0.45 + rng(s) * 1.1); // geminin bulunduğu yerden uzakta
     s.beacon = { x: Math.cos(a) * r, y: Math.sin(a) * r, r: r };
