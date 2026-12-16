@@ -20,7 +20,8 @@
     var s = {
       seed: seed, rs: seed | 0, time: 0, status: 'playing', overReason: '',
       score: 0, placed: 0, cursor: 12, board: [], queue: [], tileTimer: TILE_TIME,
-      prev: emptyPrev(), flash: 0, lastGain: 0, lastIdx: -1, msg: '', event: '', eventSeq: 0
+      prev: emptyPrev(), flash: 0, lastGain: 0, lastIdx: -1, msg: '', event: '', eventSeq: 0,
+      intro: true // açılış ekranı: kapatılana kadar süre işlemez, parça konmaz
     };
     for (var i = 0; i < CELLS; i++) s.board.push(-1);
     fillQueue(s);
@@ -55,7 +56,20 @@
         np.prev = cur;
         Object.keys(s).forEach(function (k) { delete s[k]; });
         Object.keys(np).forEach(function (k) { s[k] = np[k]; });
+        s.intro = false;
       }
+      return;
+    }
+    if (e.restart) {
+      var rs = createState(s.seed + 1);
+      rs.prev = cur; rs.intro = false;
+      Object.keys(s).forEach(function (k) { delete s[k]; });
+      Object.keys(rs).forEach(function (k) { s[k] = rs[k]; });
+      return;
+    }
+    // İlk Boşluk / dokunuş yalnızca açılış ekranını kapatır; süre ondan sonra işler.
+    if (s.intro) {
+      if (e.action || (typeof input.cell === 'number' && input.cell >= 0)) { s.intro = false; fire(s, 'begin'); }
       return;
     }
 

@@ -10,6 +10,7 @@ function moveTo(s, idx) {
 // pick: 'best' en yüksek, 'worst' en düşük kazançlı boş kareyi seçer
 function play(seed, pick) {
   const s = L.createState(seed);
+  if (s.intro) tap(s, 'action'); // açılış ekranını kapat
   while (s.status === 'playing') {
     let bi = -1, bg = null;
     for (let c = 0; c < 25; c++) {

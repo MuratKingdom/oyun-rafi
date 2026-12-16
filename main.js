@@ -17,6 +17,14 @@
     var latch = {};
     var best = 0, muted = false, audio = null, lastSeq = 0, acc = 0, last = 0;
     try { best = parseInt(window.localStorage.getItem('komsubahce-best'), 10) || 0; } catch (err) { best = 0; }
+    // Dokunmatik cihazda yazılar dokunuşu anlatır (ilk dokunuş da açar)
+    var touch = false;
+    try { touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); } catch (err) { touch = false; }
+    function applyDevice() {
+      var p = document.getElementById('yardim');
+      if (p) p.textContent = touch ? 'Kareye dokun: sıradaki parçayı oraya koy' : 'Oklar/WASD: imleç · Boşluk/tık: yerleştir · R: yeniden · M: ses';
+    }
+    applyDevice();
 
     function initAudio() {
       if (audio) return;
@@ -62,9 +70,11 @@
     if (canvas.addEventListener) {
       canvas.addEventListener('pointerdown', function (e) {
         initAudio();
+        if (e.pointerType === 'touch' && !touch) { touch = true; applyDevice(); }
         if (state.status !== 'playing') { latch.restart = true; return; }
-        var r = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0, width: 480, height: 640 };
-        var x = (e.clientX - r.left) * (480 / (r.width || 480)), y = (e.clientY - r.top) * (640 / (r.height || 640));
+        if (state.intro) { latch.action = true; return; }
+        var r = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0, width: 480, height: 664 };
+        var x = (e.clientX - r.left) * (480 / (r.width || 480)), y = (e.clientY - r.top) * (664 / (r.height || 664));
         var c = R.cellAt(x, y);
         if (c >= 0) latch.cell = c;
       });
@@ -90,7 +100,7 @@
       if (steps === 5) acc = 0;
       if (state.score > best && state.status === 'playing') { /* rekor sadece bitişte kaydedilir */ }
       sfx();
-      var view = { best: Math.max(best, state.score), muted: muted, quota: L.QUOTA, tileTime: L.TILE_TIME };
+      var view = { best: Math.max(best, state.score), muted: muted, quota: L.QUOTA, tileTime: L.TILE_TIME, touch: touch };
       if (state.board[state.cursor] < 0 && state.queue.length) view.preview = L.gainAt(state.board, state.cursor, state.queue[0]);
       R.draw(ctx, state, view);
       window.requestAnimationFrame(frame);
