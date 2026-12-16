@@ -1,6 +1,6 @@
 // Yangın Kuşağı — döngü, girdi, ses.
 function bootstrap() {
-  var DT = 1 / 60, TILE = 48, OY = 56, VW = 480, VH = 440;
+  var DT = 1 / 60, TILE = 48, OY = 56, VW = 480, VH = 484;
   var canvas = document.getElementById('c');
   var ctx = canvas.getContext('2d');
   var L = window.GameLogic, R = window.GameRender;
@@ -10,7 +10,16 @@ function bootstrap() {
   var held = { left: false, right: false, up: false, down: false, action: false, restart: false };
   var latch = { left: false, right: false, up: false, down: false, action: false, restart: false };
   var tap = null, shake = 0, particles = [];
-  var view = { tile: TILE, ox: 0, oy: OY, w: VW, h: VH, shake: 0, particles: particles, best: 0, muted: false };
+  var view = { tile: TILE, ox: 0, oy: OY, w: VW, h: VH, shake: 0, particles: particles, best: 0, muted: false, touch: false };
+  try { view.touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); } catch (e) { view.touch = false; }
+  var help = document.getElementById('yardim');
+  function setHelp() {
+    if (!help) return;
+    help.textContent = view.touch
+      ? 'Kareye dokun: ağacı kes / yanan kareyi söndür (1 kova) · kırmızı ağacın çevresini kes, ateş boşluğu geçemez'
+      : 'Oklar/WASD: imleç (basılı tut: kayar) · Boşluk ya da tıkla: ağacı kes / yanan kareyi söndür (1 kova) · kırmızı ağacın çevresini kes · M: ses';
+  }
+  setHelp();
 
   function initAudio() {
     if (actx) return;
@@ -44,6 +53,7 @@ function bootstrap() {
       else if (e === 'wave') beep(660, 0.25, 'sine');
       else if (e === 'lose') { beep(90, 0.4, 'sawtooth'); shake = 0.2; }
       else if (e === 'win') beep(880, 0.4, 'sine');
+      else if (e === 'start') beep(520, 0.12, 'triangle');
     }
   }
   function keyName(e) {
@@ -62,6 +72,7 @@ function bootstrap() {
     if (!n) return;
     if (e.preventDefault) e.preventDefault();
     initAudio();
+    if (view.touch) { view.touch = false; setHelp(); }
     if (n === 'mute') { muted = !muted; return; }
     held[n] = true; latch[n] = true;
   });
@@ -71,6 +82,8 @@ function bootstrap() {
   });
   canvas.addEventListener('pointerdown', function (e) {
     initAudio();
+    var t = e.pointerType === 'touch';
+    if (t !== view.touch && (t || e.pointerType === 'mouse')) { view.touch = t; setHelp(); }
     var r = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0, width: VW, height: VH };
     var x = (e.clientX - r.left) * VW / (r.width || VW), y = (e.clientY - r.top) * VH / (r.height || VH);
     tap = { x: Math.floor(x / TILE), y: Math.floor((y - OY) / TILE) };

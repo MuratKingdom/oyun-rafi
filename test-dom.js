@@ -16,6 +16,10 @@ try {
 } catch (e) { check('T5a yükleme ve bootstrap istisnasız', false, String(e && e.stack)); process.exit(1); }
 calls = 0; frames(120);
 check('T5b 120 karede çizim çağrısı', calls > 0, 'çağrı=' + calls);
+check('T5e başlamadan oyun akmaz', api.getState().status === 'ready' && api.getState().t === 0);
+cl.pointerdown({ clientX: 100, clientY: 470, pointerType: 'touch' });
+frames(2);
+check('T5f dokunuş oyunu başlatır', api.getState().status === 'playing');
 var s = api.getState(), cx0 = s.cx;
 listeners.keydown({ key: 'ArrowRight', preventDefault: function () {} }); listeners.keyup({ key: 'ArrowRight' });
 frames(30);

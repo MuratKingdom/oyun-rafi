@@ -7,12 +7,16 @@ html,body{margin:0;background:#0b120a;color:#cfe3c0;font-family:system-ui,sans-s
 canvas{display:block;margin:8px auto;max-width:100%;height:auto;touch-action:none;background:#10190f}
 p{margin:4px 8px;font-size:14px}
 </style></head><body>
-<canvas id="c" width="480" height="440"></canvas>
-<p>Oklar/WASD: imleç · Boşluk: ağacı kes (+1 odun) / yanan kareyi söndür (2 odun) · kırmızı ağaç tutuşacak · M: ses</p>
+<canvas id="c" width="480" height="484"></canvas>
+<p id="yardim">Oklar/WASD: imleç · Boşluk ya da tıkla: ağacı kes / yanan kareyi söndür (1 kova) · kırmızı ağacın çevresini kes · M: ses</p>
 <script>
 // Yangın Kuşağı — saf oyun mantığı (DOM yok, canvas yok).
 (function () {
   var W = 10, H = 8, MIN_TREES = 14, LAST_WAVE = 8;
+  // Kova: yanan kareyi söndürmenin tek kaynağı. Ağaç kesmek kova vermez.
+  var START_BUCKETS = 2, BUCKETS_PER_WAVE = 1, DOUSE_COST = 1;
+  // Tuş basılı tutulunca imleç kayar: ilk gecikme ve tekrar aralığı (sn).
+  var REPEAT_DELAY = 0.3, REPEAT_EVERY = 0.1, MSG_TIME = 1.8;
 
   function rnd(s) { // mulberry32
     s.rs = (s.rs + 0x6D2B79F5) >>> 0;
@@ -32,8 +36,8 @@ p{margin:4px 8px;font-size:14px}
     seed = (seed >>> 0) || 1;
     var s = {
       seed: seed, rs: seed, t: 0, W: W, H: H, type: [], age: [], sp: [],
-      cx: 5, cy: 4, wood: 0, wave: 1, phase: 'calm', phaseT: 9, ign: [],
-      score: 0, status: 'playing', overReason: '', overT: 0, events: [],
+      cx: 5, cy: 4, buckets: START_BUCKETS, wave: 1, phase: 'calm', phaseT: 9, ign: [],
+      score: 0, status: 'ready', msg: '', msgT: 0, hold: { left: 0, right: 0, up: 0, down: 0 }, overReason: '', overT: 0, events: [],
       prev: { left: false, right: false, up: false, down: false, action: false, restart: false }
     };
     var i;
@@ -85,7 +89,7 @@ p{margin:4px 8px;font-size:14px}
       var k = Math.floor(rnd(s) * empt.length);
       s.type[empt[k]] = 1; empt.splice(k, 1);
     }
-    s.wood += 1; s.phase = 'calm'; s.phaseT = 6; s.ign = [];
+    s.buckets += BUCKETS_PER_WAVE; s.phase = 'calm'; s.phaseT = 6; s.ign = [];
     s.events.push('wave');
   }
 
@@ -95,11 +99,17 @@ p{margin:4px 8px;font-size:14px}
     function edge(k) { return !!inp[k] && !prev[k]; }
     var keep = { left: !!inp.left, right: !!inp.right, up: !!inp.up, down: !!inp.down, action: !!inp.action, restart: !!inp.restart };
 
+    if (s.status === 'ready') {
+      if (edge('action') || edge('restart') || inp.tap) { s.status = 'playing'; s.events.push('start'); }
+      s.prev = keep;
+      return s;
+    }
     if (s.status !== 'playing') {
       s.overT += dt;
       if (s.overT > 0.25 && (edge('restart') || edge('action') || inp.tap)) {
         var n = createState((Math.imul(s.seed, 1664525) + 1013904223) >>> 0);
         for (var k in n) s[k] = n[k];
+        s.status = 'playing';
         s.events.push('restart');
       }
       s.prev = keep;
@@ -107,10 +117,18 @@ p{margin:4px 8px;font-size:14px}
     }
 
     s.t += dt;
-    if (edge('left')) s.cx = Math.max(0, s.cx - 1);
-    if (edge('right')) s.cx = Math.min(W - 1, s.cx + 1);
-    if (edge('up')) s.cy = Math.max(0, s.cy - 1);
-    if (edge('down')) s.cy = Math.min(H - 1, s.cy + 1);
+    if (s.msgT > 0) { s.msgT -= dt; if (s.msgT <= 0) s.msg = ''; }
+    function moved(k) { // ilk basışta bir kare, basılı tutunca kayar
+      if (!inp[k]) { s.hold[k] = 0; return false; }
+      if (edge(k)) { s.hold[k] = 0; return true; }
+      s.hold[k] += dt;
+      if (s.hold[k] >= REPEAT_DELAY) { s.hold[k] -= REPEAT_EVERY; return true; }
+      return false;
+    }
+    if (moved('left')) s.cx = Math.max(0, s.cx - 1);
+    if (moved('right')) s.cx = Math.min(W - 1, s.cx + 1);
+    if (moved('up')) s.cy = Math.max(0, s.cy - 1);
+    if (moved('down')) s.cy = Math.min(H - 1, s.cy + 1);
     var act = edge('action');
     if (inp.tap) {
       s.cx = Math.max(0, Math.min(W - 1, inp.tap.x | 0));
@@ -119,8 +137,9 @@ p{margin:4px 8px;font-size:14px}
     }
     if (act) {
       var idx = s.cy * W + s.cx, ty = s.type[idx];
-      if (ty === 1) { s.type[idx] = 0; s.wood++; s.events.push('chop'); }
-      else if (ty === 2 && s.wood >= 2) { s.wood -= 2; s.type[idx] = 0; s.events.push('douse'); }
+      if (ty === 1) { s.type[idx] = 0; s.events.push('chop'); }
+      else if (ty === 2 && s.buckets >= DOUSE_COST) { s.buckets -= DOUSE_COST; s.type[idx] = 0; s.events.push('douse'); }
+      else if (ty === 2) { s.msg = 'Kova yok! Ağaç keserek ateşin yolunu kapat'; s.msgT = MSG_TIME; s.events.push('nope'); }
       else s.events.push('nope');
     }
 
@@ -160,7 +179,8 @@ p{margin:4px 8px;font-size:14px}
     return s;
   }
 
-  var api = { createState: createState, step: step };
+  var api = { createState: createState, step: step,
+    config: { MIN_TREES: MIN_TREES, LAST_WAVE: LAST_WAVE, START_BUCKETS: START_BUCKETS, BUCKETS_PER_WAVE: BUCKETS_PER_WAVE, DOUSE_COST: DOUSE_COST } };
   if (typeof module !== 'undefined') module.exports = api;
   if (typeof window !== 'undefined') window.GameLogic = api;
 })();
@@ -217,21 +237,55 @@ p{margin:4px 8px;font-size:14px}
 
     var trees = 0;
     for (var n = 0; n < s.type.length; n++) if (s.type[n] === 1) trees++;
-    ctx.textAlign = 'left'; ctx.fillStyle = '#e8f0e0'; ctx.font = 'bold 16px system-ui, sans-serif';
-    ctx.fillText('Ağaç ' + trees + '   Odun ' + s.wood + '   Dalga ' + s.wave + '/8   Skor ' + s.score + '   En iyi ' + view.best, 10, 22);
+    var touch = !!view.touch, act = touch ? 'dokun' : 'tıkla / Boşluk';
+    ctx.textAlign = 'left'; ctx.fillStyle = trees < 18 ? '#ffb070' : '#e8f0e0'; ctx.font = 'bold 17px system-ui, sans-serif';
+    ctx.fillText('Ağaç ' + trees + ' (en az 14)   Kova ' + s.buckets + '   Dalga ' + s.wave + '/8', 10, 22);
     var label = s.phase === 'calm' ? 'Hazırlık: ' + Math.max(0, s.phaseT).toFixed(1) + ' sn'
-      : s.phase === 'warn' ? 'Kırmızı ağaç tutuşacak: ' + Math.max(0, s.phaseT).toFixed(1) + ' sn' : 'Yangın sürüyor';
-    ctx.fillStyle = s.phase === 'calm' ? '#9fc48a' : '#ff9a70'; ctx.font = '14px system-ui, sans-serif';
-    ctx.fillText(label + (view.muted ? '   (ses kapalı)' : ''), 10, 44);
+      : s.phase === 'warn' ? 'Tutuşmaya: ' + Math.max(0, s.phaseT).toFixed(1) + ' sn' : 'Yangın sürüyor';
+    ctx.fillStyle = s.phase === 'calm' ? '#9fc48a' : '#ff9a70'; ctx.font = '15px system-ui, sans-serif';
+    ctx.fillText(label + (view.muted ? '  (ses kapalı)' : ''), 10, 45);
+    ctx.textAlign = 'right'; ctx.fillStyle = '#cfe3c0';
+    ctx.fillText('Skor ' + s.score + ' · En iyi ' + view.best, view.w - 10, 45);
 
-    if (s.status !== 'playing') {
+    // Alt şerit: o anki aşamanın kuralı (oyunun asıl fikri hep ekranda)
+    var by = oy + H * T, hint, hc = '#cfe3c0';
+    if (s.msgT > 0 && s.msg) { hint = s.msg; hc = '#ff9a70'; }
+    else if (s.phase === 'calm') hint = 'Hazırlık: birazdan bir ağaç kırmızı işaretlenecek';
+    else if (s.phase === 'warn') { hint = 'Kırmızı ağacın çevresini kes: ateş boşluğu geçemez'; hc = '#ffd0a0'; }
+    else hint = s.buckets > 0 ? 'Yanan kareye ' + act + ': 1 kova ile söndür' : 'Kova bitti: ateşin önündeki ağaçları kes';
+    ctx.fillStyle = '#0b120a'; ctx.fillRect(0, by, view.w, view.h - by);
+    ctx.textAlign = 'center'; ctx.fillStyle = hc; ctx.font = 'bold 15px system-ui, sans-serif';
+    ctx.fillText(hint, view.w / 2, by + 27);
+
+    if (s.status === 'ready') {
+      var lines = [
+        ['Kırmızı çerçeveli ağaç birazdan tutuşur.', '#ffd0a0'],
+        ['Çevresindeki ağaçları kes:', '#fff'],
+        ['ateş, kesilmiş boşluğu geçemez.', '#fff'],
+        ['Yanan kareyi kova ile söndür (1 kova).', '#9fd0ff'],
+        ['Kova az: 2 ile başlarsın, her yangın +1.', '#9fd0ff'],
+        ['14 ağaçtan az kalırsa kaybedersin.', '#fff'],
+        ['8 yangını atlat!', '#8bff8b']
+      ];
+      ctx.fillStyle = 'rgba(0,0,0,0.78)'; ctx.fillRect(16, oy + 14, view.w - 32, 356);
+      ctx.textAlign = 'center'; ctx.fillStyle = '#ffb070'; ctx.font = 'bold 26px system-ui, sans-serif';
+      ctx.fillText('Yangın Kuşağı', view.w / 2, oy + 50);
+      ctx.font = '17px system-ui, sans-serif';
+      for (var li = 0; li < lines.length; li++) { ctx.fillStyle = lines[li][1]; ctx.fillText(lines[li][0], view.w / 2, oy + 86 + li * 26); }
+      ctx.fillStyle = '#cfe3c0'; ctx.font = '15px system-ui, sans-serif';
+      ctx.fillText(touch ? 'Kareye dokun: ağacı kes / ateşi söndür' : 'Oklar/WASD + Boşluk, ya da kareye tıkla', view.w / 2, oy + 290);
+      ctx.fillStyle = '#ffe14a'; ctx.font = 'bold 20px system-ui, sans-serif';
+      ctx.fillText(touch ? 'Başlamak için dokun' : 'Başlamak için Boşluk / tıkla', view.w / 2, oy + 336);
+    }
+
+    if (s.status === 'over' || s.status === 'won') {
       ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, oy + 110, view.w, 130);
       ctx.textAlign = 'center'; ctx.fillStyle = s.status === 'won' ? '#8bff8b' : '#ff8a70';
       ctx.font = 'bold 24px system-ui, sans-serif';
       ctx.fillText(s.status === 'won' ? 'Kazandın!' : 'Kaybettin', view.w / 2, oy + 150);
       ctx.fillStyle = '#fff'; ctx.font = '16px system-ui, sans-serif';
       ctx.fillText(s.overReason + ' — Skor ' + s.score, view.w / 2, oy + 182);
-      ctx.fillText('R / Boşluk / dokun: yeniden başla', view.w / 2, oy + 212);
+      ctx.fillText(touch ? 'Yeniden başlamak için dokun' : 'R / Boşluk / tıkla: yeniden başla', view.w / 2, oy + 212);
     }
   }
   var api = { draw: draw };
@@ -243,7 +297,7 @@ p{margin:4px 8px;font-size:14px}
 <script>
 // Yangın Kuşağı — döngü, girdi, ses.
 function bootstrap() {
-  var DT = 1 / 60, TILE = 48, OY = 56, VW = 480, VH = 440;
+  var DT = 1 / 60, TILE = 48, OY = 56, VW = 480, VH = 484;
   var canvas = document.getElementById('c');
   var ctx = canvas.getContext('2d');
   var L = window.GameLogic, R = window.GameRender;
@@ -253,7 +307,16 @@ function bootstrap() {
   var held = { left: false, right: false, up: false, down: false, action: false, restart: false };
   var latch = { left: false, right: false, up: false, down: false, action: false, restart: false };
   var tap = null, shake = 0, particles = [];
-  var view = { tile: TILE, ox: 0, oy: OY, w: VW, h: VH, shake: 0, particles: particles, best: 0, muted: false };
+  var view = { tile: TILE, ox: 0, oy: OY, w: VW, h: VH, shake: 0, particles: particles, best: 0, muted: false, touch: false };
+  try { view.touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); } catch (e) { view.touch = false; }
+  var help = document.getElementById('yardim');
+  function setHelp() {
+    if (!help) return;
+    help.textContent = view.touch
+      ? 'Kareye dokun: ağacı kes / yanan kareyi söndür (1 kova) · kırmızı ağacın çevresini kes, ateş boşluğu geçemez'
+      : 'Oklar/WASD: imleç (basılı tut: kayar) · Boşluk ya da tıkla: ağacı kes / yanan kareyi söndür (1 kova) · kırmızı ağacın çevresini kes · M: ses';
+  }
+  setHelp();
 
   function initAudio() {
     if (actx) return;
@@ -287,6 +350,7 @@ function bootstrap() {
       else if (e === 'wave') beep(660, 0.25, 'sine');
       else if (e === 'lose') { beep(90, 0.4, 'sawtooth'); shake = 0.2; }
       else if (e === 'win') beep(880, 0.4, 'sine');
+      else if (e === 'start') beep(520, 0.12, 'triangle');
     }
   }
   function keyName(e) {
@@ -305,6 +369,7 @@ function bootstrap() {
     if (!n) return;
     if (e.preventDefault) e.preventDefault();
     initAudio();
+    if (view.touch) { view.touch = false; setHelp(); }
     if (n === 'mute') { muted = !muted; return; }
     held[n] = true; latch[n] = true;
   });
@@ -314,6 +379,8 @@ function bootstrap() {
   });
   canvas.addEventListener('pointerdown', function (e) {
     initAudio();
+    var t = e.pointerType === 'touch';
+    if (t !== view.touch && (t || e.pointerType === 'mouse')) { view.touch = t; setHelp(); }
     var r = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0, width: VW, height: VH };
     var x = (e.clientX - r.left) * VW / (r.width || VW), y = (e.clientY - r.top) * VH / (r.height || VH);
     tap = { x: Math.floor(x / TILE), y: Math.floor((y - OY) / TILE) };
