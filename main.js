@@ -3,7 +3,7 @@
 (function () {
   var DT = 1 / 60, CELL = 64, OY = 56;
   var state = null, best = 0, muted = false, actx = null, seedN = 0, lastEvt = 0;
-  var input = {};
+  var input = {}, touch = false;
   var canvas, ctx;
 
   function loadBest() { try { best = parseInt(localStorage.getItem('banthatti-best'), 10) || 0; } catch (e) { best = 0; } }
@@ -39,7 +39,8 @@
     if (state.evtN === lastEvt) return;
     lastEvt = state.evtN;
     var t = state.evtType;
-    if (t === 'place') tone(440, 0.05, 'square');
+    if (t === 'begin') tone(520, 0.08, 'triangle', 0.06);
+    else if (t === 'place') tone(440, 0.05, 'square');
     else if (t === 'score') tone(660, 0.08, 'triangle', 0.07);
     else if (t === 'miss') tone(140, 0.2, 'sawtooth', 0.07);
     else if (t === 'deny') tone(110, 0.08, 'square');
@@ -53,13 +54,14 @@
 
   function onKeyDown(e) {
     initAudio();
+    touch = false;
     var k = keyName(e), used = true;
     if (k === 'ArrowLeft' || k === 'KeyA') input.left = true;
     else if (k === 'ArrowRight' || k === 'KeyD') input.right = true;
     else if (k === 'ArrowUp' || k === 'KeyW') input.up = true;
     else if (k === 'ArrowDown' || k === 'KeyS') input.down = true;
-    else if (k === 'Space') { if (state.status !== 'playing') restart(); else input.action = true; }
-    else if (k === 'Enter') { if (state.status !== 'playing') restart(); else input.start = true; }
+    else if (k === 'Space') { if (state.status === 'ready') input.start = true; else if (state.status !== 'playing') restart(); else input.action = true; }
+    else if (k === 'Enter') { if (state.status === 'ready') input.start = true; else if (state.status !== 'playing') restart(); else input.start = true; }
     else if (k === 'KeyR' || k === 'r' || k === 'R') restart();
     else if (k === 'KeyM' || k === 'm' || k === 'M') muted = !muted;
     else used = false;
@@ -68,10 +70,14 @@
 
   function onPointer(e) {
     initAudio();
+    if (e.pointerType) touch = e.pointerType === 'touch' || e.pointerType === 'pen';
+    if (state.status === 'ready') { input.start = true; return; }
     if (state.status !== 'playing') { restart(); return; }
     var r = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0, width: canvas.width, height: canvas.height };
     var sx = canvas.width / (r.width || canvas.width), sy = canvas.height / (r.height || canvas.height);
-    var x = Math.floor(((e.clientX - r.left) * sx) / CELL), y = Math.floor(((e.clientY - r.top) * sy - OY) / CELL);
+    var px = (e.clientX - r.left) * sx, py = (e.clientY - r.top) * sy, b = window.GameRender.BTN;
+    if (state.grace > 0 && b && px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) { input.start = true; return; }
+    var x = Math.floor(px / CELL), y = Math.floor((py - OY) / CELL);
     if (x >= 0 && y >= 0 && x < state.w && y < state.h) input.click = { x: x, y: y };
   }
 
@@ -89,13 +95,14 @@
     if (n === 5) accT = 0;
     if (state.status !== 'playing' && state.score > best) { best = state.score; saveBest(); }
     playEvents();
-    window.GameRender.draw(ctx, state, { best: best, interval: window.GameLogic.interval(state) });
+    window.GameRender.draw(ctx, state, { best: best, touch: touch, interval: window.GameLogic.interval(state) });
     window.requestAnimationFrame(frame);
   }
 
   function bootstrap() {
     canvas = document.getElementById('game');
     ctx = canvas.getContext('2d');
+    try { touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); } catch (e) { touch = false; }
     loadBest();
     newGame();
     window.addEventListener('keydown', onKeyDown);
