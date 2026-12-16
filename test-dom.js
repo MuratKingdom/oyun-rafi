@@ -6,9 +6,9 @@ var ctx = new Proxy({}, {
   get: function (t, p) { if (p in t) return t[p]; return function () { calls++; return { width: 10 }; }; },
   set: function (t, p, v) { t[p] = v; return true; }
 });
-var canvas = { width: 480, height: 400, getContext: function () { return ctx; },
+var canvas = { width: 480, height: 416, getContext: function () { return ctx; },
   addEventListener: function (n, f) { canvasListeners[n] = f; },
-  getBoundingClientRect: function () { return { left: 0, top: 0, width: 480, height: 400 }; } };
+  getBoundingClientRect: function () { return { left: 0, top: 0, width: 480, height: 416 }; } };
 global.document = { readyState: 'complete', getElementById: function () { return canvas; }, addEventListener: function () {} };
 global.window = global;
 global.addEventListener = function (n, f) { listeners[n] = f; };
@@ -31,9 +31,18 @@ check('T5a yükleme + bootstrap istisnasız', !err && !!window.__game, err ? Str
 if (!err) {
   frames(120);
   check('T5b çizim yapılıyor', calls > 0, '2D çağrı sayısı ' + calls);
-  var g = window.__game, before = JSON.stringify(g.getState().cursor);
+  var g = window.__game;
+  check('T5b2 açılış ekranı bekliyor', g.getState().intro === true && g.getState().aimLeft === 9);
+  key('keydown', 'Space'); frames(2); key('keyup', 'Space'); frames(2);
+  check('T5b3 Boşluk açılış ekranını kapatır, atış yapmaz', g.getState().intro === false && !g.getState().fired);
+  var before = JSON.stringify(g.getState().cursor);
   key('keydown', 'ArrowRight'); frames(30); key('keyup', 'ArrowRight');
   check('T5c girdi bağlı', JSON.stringify(g.getState().cursor) !== before, before + ' -> ' + JSON.stringify(g.getState().cursor));
+  canvasListeners.pointerdown({ clientX: 100, clientY: 120, pointerType: 'touch', preventDefault: function () {} }); frames(1);
+  canvasListeners.pointerup({}); frames(1);
+  var st = g.getState();
+  check('T5e dokunuş o noktaya kıvılcım atar', st.fired && st.bursts.some(function (b) { return b.depth === 0 && Math.abs(b.x - 100) < 1 && Math.abs(b.y - 120) < 1; }) || st.caught > 0,
+    'fired=' + st.fired);
   g.getState().status = 'over'; g.getState().overReason = 'test';
   key('keydown', 'KeyR', 'r'); frames(2); key('keyup', 'KeyR', 'r');
   check('T5d R ile yeniden başlatma', g.getState().status === 'playing', 'status=' + g.getState().status);
