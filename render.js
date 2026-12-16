@@ -1,6 +1,6 @@
 // Set Adası — yalnızca çizim
 'use strict';
-var HUD = 72, CELL = 48;
+var HUD = 100, CELL = 48; // HUD'da üçüncü satır: oyunun ana kuralı
 
 function landColor(h) {
   if (h >= 7) { var g = Math.min(200, 120 + (h - 7) * 10); return 'rgb(' + g + ',' + g + ',' + (g + 8) + ')'; }
@@ -42,7 +42,7 @@ function draw(ctx, s, view) {
         ctx.fillStyle = '#5a3a2a'; ctx.fillRect(px + 21, py + 30, 6, 10);
       } else {
         ctx.fillStyle = s.h[k] >= 7 ? '#2b2b33' : 'rgba(30,30,20,0.75)';
-        ctx.font = 'bold 16px system-ui, sans-serif';
+        ctx.font = 'bold 18px system-ui, sans-serif';
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText(String(s.h[k]), px + CELL / 2, py + CELL / 2);
       }
@@ -62,29 +62,59 @@ function draw(ctx, s, view) {
   ctx.strokeRect(s.cx * CELL + 2, HUD + s.cy * CELL + 2, CELL - 4, CELL - 4);
 
   // HUD
+  var touch = !!view.touch, minDry = L.C.MIN_DRY;
+  var dryNext = 0;
+  for (var q = 0; q < next.length; q++) if (!next[q]) dryNext++;
   ctx.fillStyle = '#0b1e2e'; ctx.fillRect(0, 0, W, HUD);
-  ctx.fillStyle = '#e8f0f6'; ctx.font = 'bold 17px system-ui, sans-serif';
+  ctx.fillStyle = '#e8f0f6'; ctx.font = 'bold 18px system-ui, sans-serif';
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   ctx.fillText('Kum: ' + Math.floor(s.sand), 12, 26);
   ctx.fillText('Deniz: ' + s.level, 120, 26);
   ctx.fillText('Gelgit: ' + s.tide + '/' + L.C.TIDES_TO_WIN, 230, 26);
-  ctx.fillText('Skor: ' + s.score, 370, 26);
-  ctx.font = '14px system-ui, sans-serif';
-  ctx.fillStyle = '#9fb7c9';
-  ctx.fillText('Kuru kare: ' + L.dryCount(s) + '   Rekor: ' + (view.best || 0) + (view.muted ? '   [ses kapalı]' : ''), 12, 48);
+  ctx.fillText('Skor: ' + s.score, 380, 26);
+  ctx.font = '17px system-ui, sans-serif';
+  // sıradaki gelgitten sonra kalacak kuru kare: alt sınırın altındaysa kırmızı
+  ctx.fillStyle = dryNext < minDry ? '#ff8a7a' : '#9fb7c9';
+  ctx.fillText('Kuru kare: ' + L.dryCount(s) + ' → gelgitte ' + dryNext + ' (en az ' + minDry + ')', 12, 52);
+  ctx.fillStyle = '#9fb7c9'; ctx.textAlign = 'right';
+  ctx.fillText('Rekor: ' + (view.best || 0) + (view.muted ? ' [ses yok]' : ''), W - 12, 52);
+  ctx.textAlign = 'left';
+  if (view.msg) {
+    ctx.fillStyle = '#ffb4a8'; ctx.font = 'bold 17px system-ui, sans-serif';
+    ctx.fillText(view.msg, 12, 78);
+  } else {
+    ctx.fillStyle = '#f3d98b'; ctx.font = '17px system-ui, sans-serif';
+    ctx.fillText('Kırmızı kare batacak · Setle çevrili alçak kare batmaz', 12, 78);
+  }
   var frac = Math.max(0, Math.min(1, s.tideTimer / L.C.TIDE_T));
-  ctx.fillStyle = '#24425a'; ctx.fillRect(12, 56, W - 24, 8);
-  ctx.fillStyle = frac < 0.3 ? '#e0554a' : '#4aa3e0'; ctx.fillRect(12, 56, (W - 24) * (1 - frac), 8);
+  ctx.fillStyle = '#24425a'; ctx.fillRect(12, 86, W - 24, 8);
+  ctx.fillStyle = frac < 0.3 ? '#e0554a' : '#4aa3e0'; ctx.fillRect(12, 86, (W - 24) * (1 - frac), 8);
 
-  if (s.status === 'over' || s.status === 'won') {
+  if (s.status === 'ready') {
+    ctx.fillStyle = 'rgba(5,15,25,0.86)'; ctx.fillRect(10, HUD + 70, W - 20, 300);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#9be37a'; ctx.font = 'bold 22px system-ui, sans-serif';
+    ctx.fillText('12 gelgit boyunca köyü (ev) koru', W / 2, HUD + 110);
+    ctx.fillStyle = '#e8f0f6'; ctx.font = '17px system-ui, sans-serif';
+    ctx.fillText('Her 10 sn deniz 1 yükselir. Sayı ≤ deniz olan,', W / 2, HUD + 146);
+    ctx.fillText('denize açık kare batar (kırmızılar sıradaki).', W / 2, HUD + 170);
+    ctx.fillStyle = '#f3d98b'; ctx.font = 'bold 17px system-ui, sans-serif';
+    ctx.fillText('Etrafı yüksek setle çevrili alçak kare batmaz.', W / 2, HUD + 202);
+    ctx.fillStyle = '#e8f0f6'; ctx.font = '17px system-ui, sans-serif';
+    ctx.fillText(touch ? 'Kareye dokun: 1 kumla 1 yükselt.' : 'Ok tuşları: kare seç · Boşluk ya da tık: 1 kumla yükselt.', W / 2, HUD + 234);
+    ctx.fillText('Köy en az ' + minDry + ' kuru kareyle geçinir: geniş çevir.', W / 2, HUD + 258);
+    ctx.fillText('Kuru kareler kum üretir.', W / 2, HUD + 282);
+    ctx.fillStyle = '#ffd84a'; ctx.font = 'bold 22px system-ui, sans-serif';
+    ctx.fillText(touch ? 'Başlamak için dokun' : 'Başlamak için Boşluk', W / 2, HUD + 340);
+  } else if (s.status === 'over' || s.status === 'won') {
     ctx.fillStyle = 'rgba(5,15,25,0.78)'; ctx.fillRect(0, HUD + 150, W, 170);
     ctx.textAlign = 'center';
     ctx.fillStyle = s.status === 'won' ? '#9be37a' : '#ff8a7a';
-    ctx.font = 'bold 26px system-ui, sans-serif';
+    ctx.font = 'bold 22px system-ui, sans-serif';
     ctx.fillText(s.status === 'won' ? 'Ada ayakta: 12 gelgit atlatıldı' : s.overReason, W / 2, HUD + 200);
     ctx.fillStyle = '#e8f0f6'; ctx.font = '18px system-ui, sans-serif';
     ctx.fillText('Skor: ' + s.score + '   Rekor: ' + (view.best || 0), W / 2, HUD + 240);
-    ctx.fillText('R / Boşluk / tıklama: yeniden başla', W / 2, HUD + 280);
+    ctx.fillText(touch ? 'Dokun: yeniden başla' : 'R / Boşluk / tıklama: yeniden başla', W / 2, HUD + 280);
   }
   ctx.restore();
 }

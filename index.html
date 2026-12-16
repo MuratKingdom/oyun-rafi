@@ -8,13 +8,13 @@
   html, body { margin: 0; background: #071521; color: #cfe0ec; font-family: system-ui, sans-serif; }
   #wrap { display: flex; flex-direction: column; align-items: center; padding: 10px; }
   canvas { max-width: 100%; height: auto; touch-action: none; border-radius: 6px; }
-  #hint { margin: 8px 0 0; font-size: 14px; opacity: 0.85; text-align: center; }
+  #hint { margin: 8px 6px 0; font-size: 15px; opacity: 0.85; text-align: center; }
 </style>
 </head>
 <body>
 <div id="wrap">
-  <canvas id="game" width="528" height="600"></canvas>
-  <p id="hint">Ok tuşları: kare seç · Boşluk: 1 kumla yükselt (veya kareye tıkla) · Kırmızı kareler sıradaki gelgitte batar · R: yeniden · M: ses</p>
+  <canvas id="game" width="528" height="628"></canvas>
+  <p id="hint">Ok tuşları: kare seç · Boşluk: 1 kumla yükselt (veya kareye tıkla/dokun) · Kırmızı kareler sıradaki gelgitte batar · Etrafı yüksek setle çevrili alçak kare batmaz · Köy en az 16 kuru kareyle geçinir · R: yeniden · M: ses</p>
 </div>
 <script src="logic.js"></script>
 <script src="render.js"></script>

@@ -5,10 +5,11 @@ var C = {
   N: 11,            // ızgara kenarı
   TIDE_T: 10,       // gelgit aralığı (sn)
   TIDES_TO_WIN: 12, // kazanmak için atlatılacak gelgit
-  INCOME: 0.045,    // kuru kare başına sn'de kum
+  INCOME: 0.05,     // kuru kare başına sn'de kum (0,045 → 0,05: köy en az MIN_DRY kare isteyince orta halka da yetişsin)
   START_SAND: 6,
   MAX_H: 15,
-  VILLAGE_H: 2
+  VILLAGE_H: 2,
+  MIN_DRY: 16       // köyün geçinmesi için gelgitten sonra kalması gereken en az kuru kare
 };
 
 function mulberry32(a) {
@@ -34,7 +35,7 @@ function createState(seed) {
   var s = {
     seed: seed >>> 0,
     rngState: (seed >>> 0) || 1,
-    status: 'playing',
+    status: 'ready',     // oyuncu başlatana kadar gelgit ve gelir işlemez
     overReason: '',
     level: 0,            // deniz seviyesi
     tide: 0,             // atlatılan gelgit
@@ -131,6 +132,13 @@ function doTide(s) {
     s.events.push({ t: 'over' });
     return;
   }
+  // Köy yalnızca kendi karesiyle yaşayamaz: küçük halka bedava zafer olmasın.
+  if (dryCount(s) < C.MIN_DRY) {
+    s.status = 'over';
+    s.overReason = 'Köy aç kaldı (en az ' + C.MIN_DRY + ' kuru kare)';
+    s.events.push({ t: 'over' });
+    return;
+  }
   s.tide += 1;
   s.score += 10 + dryCount(s);
   if (s.tide >= C.TIDES_TO_WIN) {
@@ -139,9 +147,23 @@ function doTide(s) {
   }
 }
 
+// Hazır ekranından oyuna geçer; gelgit sayacı ancak bundan sonra akar.
+function start(s) {
+  if (s.status === 'ready') s.status = 'playing';
+  return s;
+}
+
 function step(s, input, dt) {
   s.events = [];
   input = input || {};
+  if (s.status === 'ready') {
+    // İlk girdi yalnızca başlatır (kare yükseltmez, imleç oynamaz).
+    if (input.moveX || input.moveY || input.action || typeof input.tapX === 'number') {
+      start(s);
+      s.prevAction = !!input.action;
+    }
+    return s;
+  }
   if (s.status !== 'playing') return s;
   s.time += dt;
   // imleç hareketi (input.move: tek seferlik yön)
@@ -164,6 +186,6 @@ function step(s, input, dt) {
   return s;
 }
 
-var GameLogicAPI = { createState: createState, step: step, floodSet: floodSet, dryCount: dryCount, raise: raise, C: C, idx: idx };
+var GameLogicAPI = { createState: createState, step: step, start: start, floodSet: floodSet, dryCount: dryCount, raise: raise, C: C, idx: idx };
 if (typeof module !== 'undefined') module.exports = GameLogicAPI;
 if (typeof window !== 'undefined') window.GameLogic = GameLogicAPI;

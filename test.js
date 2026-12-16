@@ -6,7 +6,7 @@ function check(name, ok, info) { total++; if (!ok) fails++; console.log((ok ? 'P
 
 // Halka botu: köyün çevresinde Chebyshev yarıçapı r olan halkayı deniz seviyesinin üstünde tutar
 function ringBot(seed, r, maxSteps) {
-  var s = L.createState(seed), N = L.C.N, v = s.village, ring = [];
+  var s = L.start(L.createState(seed)), N = L.C.N, v = s.village, ring = [];
   for (var y = 0; y < N; y++) for (var x = 0; x < N; x++)
     if (Math.max(Math.abs(x - v.x), Math.abs(y - v.y)) === r) ring.push([x, y]);
   var n = 0;
@@ -28,7 +28,7 @@ function ringBot(seed, r, maxSteps) {
 
 // T1 — oyun ilerliyor: 600 adım senaryolu girdi (imleç gezdir + yükselt)
 (function () {
-  var s = L.createState(11), start = JSON.stringify({ sand: s.sand, cx: s.cx, cy: s.cy, h: s.h, level: s.level });
+  var s = L.start(L.createState(11)), start = JSON.stringify({ sand: s.sand, cx: s.cx, cy: s.cy, h: s.h, level: s.level });
   for (var i = 0; i < 600; i++) {
     var inp = {};
     if (i % 30 === 0) inp.moveX = (i / 30) % 2 ? 1 : -1;
@@ -41,7 +41,7 @@ function ringBot(seed, r, maxSteps) {
 
 // T2 — kaybetmek mümkün: hiçbir şey yapmayan oyuncu
 (function () {
-  var s = L.createState(5), n = 0;
+  var s = L.start(L.createState(5)), n = 0;
   while (s.status === 'playing' && n < 60 * 200) { L.step(s, {}, DT); n++; }
   check('T2 kayıp mümkün (boşta)', s.status === 'over' && typeof s.overReason === 'string' && s.overReason.length > 0, s.overReason);
 })();
@@ -71,7 +71,45 @@ function ringBot(seed, r, maxSteps) {
   var a = L.createState(42);
   for (var i = 0; i < 900; i++) L.step(a, { action: i % 20 === 0 }, DT);
   var b = L.createState(42), c = L.createState(42);
-  check('T4 createState deterministik ve temiz', JSON.stringify(b) === JSON.stringify(c) && b.status === 'playing' && b.score === 0 && b.level === 0);
+  check('T4 createState deterministik ve temiz', JSON.stringify(b) === JSON.stringify(c) && b.status === 'ready' && L.start(L.createState(42)).status === 'playing' && b.score === 0 && b.level === 0);
+})();
+
+// T6 — başlamadan gelgit, gelir, süre işlemez
+(function () {
+  var s = L.createState(9), j = JSON.stringify(s);
+  for (var i = 0; i < 60 * 60; i++) L.step(s, {}, DT);
+  check('T6 başlamadan hiçbir şey işlemiyor (60 sn)', s.status === 'ready' && JSON.stringify(s) === j, s.status + ' seviye=' + s.level);
+})();
+
+// T7 — ilk dokunuş yalnızca başlatır, kare yükseltmez; ikinci dokunuş yükseltir
+(function () {
+  var s = L.createState(9), x = s.village.x + 1, y = s.village.y, k = L.idx(x, y), h0 = s.h[k];
+  L.step(s, { tapX: x, tapY: y }, DT);
+  var ok = s.status === 'playing' && s.h[k] === h0;
+  L.step(s, { tapX: x, tapY: y }, DT);
+  check('T7 ilk dokunuş başlatır, ikinci yükseltir', ok && s.h[k] === h0 + 1, 'h ' + h0 + ' → ' + s.h[k]);
+})();
+
+// T8 — denge: yalnızca köyün 8 komşusunu yükselten küçük halka kazanamaz ("Köy aç kaldı"),
+// daha geniş halka (r=2) kazanabilir
+(function () {
+  var lost = 0, why = '', r2won = 0;
+  [1, 2, 3].forEach(function (seed) {
+    var s = ringBot(seed, 1, 60 * 200);
+    if (s.status === 'over' && /aç kaldı/.test(s.overReason)) lost++;
+    why = s.overReason;
+    if (ringBot(seed, 2, 60 * 200).status === 'won') r2won++;
+  });
+  check('T8 küçük halka bedava zafer değil, geniş halka kazanır', lost === 3 && r2won >= 2, 'r1 kayıp ' + lost + '/3 (' + why + '), r2 kazanç ' + r2won + '/3');
+})();
+
+// T9 — kum yetmeyince sebebiyle reddedilir (ekranda "Kum yetmiyor" yazısı buna bağlı)
+(function () {
+  var s = L.start(L.createState(9)); s.sand = 0.5;
+  var x = s.village.x + 1, y = s.village.y;
+  L.step(s, { tapX: x, tapY: y }, DT);
+  var d = s.events.filter(function (e) { return e.t === 'deny'; })[0];
+  check('T9 kum yoksa ret olayı sebebiyle', !!d && d.why === 'kum', d ? d.why : 'olay yok');
 })();
 
 console.log('ÖZET: ' + (total - fails) + '/' + total + ' PASS');
