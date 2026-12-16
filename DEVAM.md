@@ -32,8 +32,11 @@ içindir. Önce bunu, sonra `README.md`'yi oku.
 - Kaynak: Donchitos/Claude-Code-Game-Studios (MIT, `.claude/GAME-STUDIOS-LICENSE`), sürüm 1.3.0 (`abc0de7`).
 - 7 Aralık'ta skills/agents/rules eklenmişti (`a9d78f4`); 16 Aralık'ta hook'lar, `.claude/settings.json`,
   durum satırı, `CLAUDE.md`, `project.yaml`, `.gitattributes`, `.gitignore`, `.worktreeinclude`,
-  `design/`, `docs/`, `production/`, `src/` eklendi. Çatının kendi test paketi (`studio-tests/`) ve
-  belgeleri (CHANGELOG, UPGRADING) alınmadı.
+  `design/`, `docs/`, `production/`, `src/`, `studio-tests/`, `UPGRADING.md`, `CHANGELOG.md` (çatının
+  sürüm günlüğü) ve `.claude/docs/CCGS-README.md` (upstream README; kökteki README rafın) eklendi.
+  Bilerek alınmayanlar: `.github/CODEOWNERS` ve `FUNDING.yml` (upstream yazarını kod sahibi ve bağış
+  hesabı yapardı), `.github` issue/PR şablonları, `CONTRIBUTING.md`, `SECURITY.md` (çatının kendi
+  deposuna katkı içindir). Doğrulama: 78 skill `skill-lint.sh` ile temiz, 49 agent yüklü.
 - Hook'lar `main`'den açılan oturumlarda çalışır: bozuk JSON commit'ini ve 40 KB üstü tasarım
   belgesinin tek seferde okunmasını engeller, `main`'e push'ta uyarır. Oyun dallarında (`oyun/<ad>`)
   çatı yok; orada kullanmak için dala ayrıca alınmalı.
