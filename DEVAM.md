@@ -42,6 +42,11 @@ içindir. Önce bunu, sonra `README.md`'yi oku.
   çatı yok; orada kullanmak için dala ayrıca alınmalı.
 - `project.yaml`'da `modes.automation: autonomous` (Gamer rutini gözetimsiz çalışsın diye, #54'ten alındı).
   Motor (Web) ve proje bilgisi henüz girilmedi: `/project-settings` ile girilebilir.
+- 16 Aralık: KES kararıyla `ambarhesabi`, `kayartas`, `sonkuyu` ve `tohumpayi` `tools/raf-arsiv.txt` dosyasına alındı.
+  Dalları duruyor; `raf-tazelik.sh` bu oyunları atlıyor, rafta bulursa hata veriyor.
+  RAFA KOY kararıyla `yigindenge`, `kancatirmanis` ve `ruzgar-kati` rafa eklendi. Kalan 13 oyun için düzeltme
+  PR'ları açılıyor; her biri birleşince rafa ayrı bir PR'la eklenecek.
+
 
 ## Raftaki oyunlar
 

@@ -13,11 +13,20 @@
 #      ve dalın `oyun-tek-dosya.html` dosyasıyla BİREBİR aynı mı?
 #   2. main'de karşılığı olmayan bir oyun klasörü kalmış mı (silinmiş dal)?
 #
+# tools/raf-arsiv.txt'te adı geçen oyunlar bilerek raftan kaldırılmıştır:
+# rafta olmaları beklenmez, rafta bulunurlarsa hata verilir.
+#
 # Yerelde de aynen çalışır: tools/raf-tazelik.sh
 set -uo pipefail
 
 kirmizi=0
 bulunan=0
+arsivlenen=0
+
+arsivde() {
+  [ -f tools/raf-arsiv.txt ] || return 1
+  sed -e 's/#.*//' -e 's/[[:space:]]//g' tools/raf-arsiv.txt | grep -qx -- "$1"
+}
 
 dallar=$(git for-each-ref --format='%(refname:short)' 'refs/remotes/origin/oyun/*' 2>/dev/null)
 if [ -z "$dallar" ]; then
@@ -29,6 +38,17 @@ for ref in $dallar; do
   ad="${ref##*/}"
   bulunan=$((bulunan + 1))
   hedef="oyunlar/$ad/index.html"
+
+  if arsivde "$ad"; then
+    arsivlenen=$((arsivlenen + 1))
+    if [ -e "oyunlar/$ad" ] || grep -q "oyunlar/$ad/index.html" index.html; then
+      echo "::error::$ad arşivde (tools/raf-arsiv.txt) ama rafta duruyor. oyunlar/$ad ve kartını kaldır."
+      kirmizi=1
+    else
+      echo "ARŞİV $ad — bilerek rafta değil"
+    fi
+    continue
+  fi
 
   if ! git cat-file -e "$ref:oyun-tek-dosya.html" 2>/dev/null; then
     echo "::error::$ref dalında oyun-tek-dosya.html yok — raf kopyası üretilemez."
@@ -72,7 +92,7 @@ if [ -d oyunlar ]; then
 fi
 
 echo "---"
-echo "$bulunan oyun dalı denetlendi."
+echo "$bulunan oyun dalı denetlendi ($arsivlenen tanesi arşivde)."
 if [ "$kirmizi" -eq 0 ]; then
   echo "Raf taze."
 else

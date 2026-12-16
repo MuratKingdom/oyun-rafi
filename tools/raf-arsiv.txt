@@ -1,0 +1,8 @@
+# Raftan bilerek kaldırılan oyunlar. Dalları duruyor (kaynak kaybolmasın diye),
+# ama rafa konmazlar; tools/raf-tazelik.sh bunları atlar ve rafta bulursa uyarır.
+# Bir satır = bir oyun adı (oyun/<ad> dalının <ad> kısmı). Gerekçe: denetim raporu
+# production/playtests/2026-12-16-raf-denetimi/README.md
+ambarhesabi
+kayartas
+sonkuyu
+tohumpayi
