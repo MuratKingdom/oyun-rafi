@@ -11,7 +11,15 @@ function bootstrap() {
   var ctx = canvas.getContext('2d');
   var DT = 1 / 60;
   var input = { left: false, right: false, up: false, down: false, action: false, restart: false, px: null, py: null, tap: false };
-  var view = { shake: 0, jx: 0, jy: 0, best: 0, muted: false };
+  var view = { shake: 0, jx: 0, jy: 0, best: 0, muted: false, touch: false };
+  // Dokunmatik cihazda yazılar dokunuşu anlatır (ilk dokunuş da açar)
+  try { view.touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); } catch (e) { view.touch = false; }
+  function applyDevice() {
+    var p = document.getElementById('yardim');
+    if (p) p.textContent = view.touch ? 'Dokun: o noktaya kıvılcım at · Seviye başına 3 hak'
+      : 'Oklar/fare: nişan · Boşluk/tık: kıvılcım · R: yeniden · M: ses';
+  }
+  applyDevice();
   var audio = null;
   var state = L.createState((Math.floor(Math.random() * 1e9) >>> 0) || 1);
 
@@ -52,6 +60,7 @@ function bootstrap() {
       if (ev.type === 'fire') { view.shake = 4; tone(220, 0.12, 'triangle', 0.1); }
       else if (ev.type === 'catch') { tone(330 + Math.min(ev.depth, 12) * 60, 0.09, 'sine', 0.06); }
       else if (ev.type === 'level') { tone(660, 0.15, 'square', 0.05); }
+      else if (ev.type === 'retry') { view.shake = 4; tone(160, 0.2, 'sawtooth', 0.06); }
       else if (ev.type === 'over') { view.shake = 6; tone(110, 0.3, 'sawtooth', 0.08); saveBest(); }
       else if (ev.type === 'won') { tone(880, 0.3, 'square', 0.06); saveBest(); }
     }
@@ -86,6 +95,7 @@ function bootstrap() {
   });
   canvas.addEventListener('pointerdown', function (e) {
     ensureAudio();
+    if (e.pointerType === 'touch' && !view.touch) { view.touch = true; applyDevice(); }
     if (e.preventDefault) e.preventDefault();
     if (isOver()) { input.restart = true; return; }
     var p = toGame(e); input.px = p.x; input.py = p.y; input.action = true; input.tap = true;

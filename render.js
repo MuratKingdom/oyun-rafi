@@ -1,4 +1,5 @@
 // Kıvılcım Zinciri — çizim (state'i değiştirmez)
+var HUD_H = 56; // alt gösterge yüksekliği (iki satır)
 var DEPTH_COLORS = ['#ffd166', '#ff9f43', '#ff6b6b', '#e056fd', '#7d5fff', '#48dbfb'];
 
 function draw(ctx, state, view) {
@@ -9,7 +10,7 @@ function draw(ctx, state, view) {
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#0d1020';
-  ctx.fillRect(0, 0, C.W, C.H + 40);
+  ctx.fillRect(0, 0, C.W, C.H + HUD_H);
   if (shake > 0) ctx.translate((view.jx || 0) * shake, (view.jy || 0) * shake);
 
   // alan
@@ -60,49 +61,87 @@ function draw(ctx, state, view) {
   }
   ctx.restore();
 
-  // gösterge çubuğu: skor / seviye / zincir / süre / rekor
+  // gösterge: 1. satır skor / seviye / rekor, 2. satır zincir / hak / süre
+  var touch = !!view.touch;
   ctx.fillStyle = '#151a33';
-  ctx.fillRect(0, C.H, C.W, 40);
-  ctx.font = '14px system-ui, sans-serif';
+  ctx.fillRect(0, C.H, C.W, HUD_H);
+  ctx.font = '17px system-ui, sans-serif';
   ctx.textAlign = 'left';
   ctx.fillStyle = '#ffffff';
-  ctx.fillText('Skor ' + state.score + '   Seviye ' + state.level + '/' + C.LEVELS, 10, C.H + 25);
-  ctx.fillStyle = state.caught >= state.quota ? '#7bed9f' : '#ffd166';
-  ctx.fillText('Zincir ' + state.caught + '/' + state.quota, 200, C.H + 25);
-  if (!state.fired && state.status === 'playing') {
-    ctx.fillStyle = state.aimLeft < 3 ? '#ff6b6b' : '#c8d0ff';
-    ctx.fillText('Süre ' + Math.max(0, state.aimLeft).toFixed(1), 300, C.H + 25);
-  }
+  ctx.fillText('Skor ' + state.score + '   Seviye ' + state.level + '/' + C.LEVELS, 10, C.H + 21);
   ctx.textAlign = 'right';
   ctx.fillStyle = '#c8d0ff';
-  ctx.fillText('Rekor ' + (view.best || 0) + (view.muted ? '  [ses kapalı]' : ''), C.W - 10, C.H + 25);
+  ctx.fillText('Rekor ' + (view.best || 0) + (view.muted ? ' · ses kapalı' : ''), C.W - 10, C.H + 21);
+  ctx.textAlign = 'left';
+  ctx.font = 'bold 17px system-ui, sans-serif';
+  ctx.fillStyle = state.caught >= state.quota ? '#7bed9f' : '#ffd166';
+  ctx.fillText('Zincir ' + state.caught + '/' + state.quota, 10, C.H + 44);
+  ctx.font = '17px system-ui, sans-serif';
+  ctx.fillStyle = '#c8d0ff';
+  var dots = ''; for (var h = 0; h < C.TRIES; h++) dots += h < state.tries ? '●' : '○';
+  ctx.fillText('Hak ' + dots, 170, C.H + 44);
+  if (!state.fired && state.status === 'playing' && !state.intro) {
+    ctx.textAlign = 'right';
+    ctx.fillStyle = state.aimLeft < 3 ? '#ff6b6b' : '#c8d0ff';
+    ctx.fillText('Süre ' + Math.max(0, state.aimLeft).toFixed(1), C.W - 10, C.H + 44);
+  }
 
-  // ipucu / bitiş ekranı
   ctx.textAlign = 'center';
-  if (state.status === 'playing' && !state.started) {
+  // açılış ekranı: ad, kural, cihaza göre kontrol
+  if (state.status === 'playing' && state.intro) {
+    ctx.fillStyle = 'rgba(8,10,24,0.86)';
+    ctx.fillRect(0, 0, C.W, C.H);
+    ctx.fillStyle = '#ffd166';
+    ctx.font = 'bold 28px system-ui, sans-serif';
+    ctx.fillText('Kıvılcım Zinciri', C.W / 2, 52);
+    ctx.fillStyle = '#e6eaff';
+    ctx.font = '17px system-ui, sans-serif';
+    var lines = ['Tek kıvılcım at. Patlamaya değen küre de patlar,', 'onun patlaması da yanındakini: zincir.',
+      'Zincirde kota kadar küre yakala (Zincir x/y).', 'Her seviyede 3 hakkın var; 9 sn içinde at.',
+      touch ? 'Ekrana dokun: o noktaya kıvılcım at' : 'Fare/oklar: nişan · Tık/Boşluk: kıvılcım at'];
+    for (var j = 0; j < lines.length; j++) ctx.fillText(lines[j], C.W / 2, 100 + j * 32);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 20px system-ui, sans-serif';
+    ctx.fillText(touch ? 'Başlamak için dokun' : 'Başlamak için Boşluk / tıkla', C.W / 2, C.H - 36);
+  } else if (state.status === 'playing' && !state.fired && state.level === 1 && state.tries === C.TRIES) {
+    // ilk atışa kadar kısa hatırlatma
     ctx.fillStyle = 'rgba(255,255,255,0.85)';
-    ctx.font = '15px system-ui, sans-serif';
-    ctx.fillText('Oklar/fare ile nişan al, Boşluk/tık ile kıvılcımı at', C.W / 2, 24);
+    ctx.font = '16px system-ui, sans-serif';
+    ctx.fillText(touch ? 'Kürelerin sık olduğu yere dokun' : 'Kürelerin sık olduğu yere nişan al, Boşluk/tık', C.W / 2, 24);
   }
   if (state.levelPause > 0) {
-    ctx.fillStyle = '#7bed9f';
-    ctx.font = 'bold 22px system-ui, sans-serif';
-    ctx.fillText('Seviye ' + state.level, C.W / 2, C.H / 2);
+    if (state.retryMsg) {
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.fillRect(0, C.H / 2 - 44, C.W, 88);
+      ctx.fillStyle = '#ffb36b';
+      ctx.font = 'bold 20px system-ui, sans-serif';
+      ctx.fillText(state.retryMsg, C.W / 2, C.H / 2 - 12);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '17px system-ui, sans-serif';
+      ctx.fillText('Seviye ' + state.level + ' yeniden · kalan hak ' + state.tries, C.W / 2, C.H / 2 + 20);
+    } else {
+      ctx.fillStyle = '#7bed9f';
+      ctx.font = 'bold 22px system-ui, sans-serif';
+      ctx.fillText('Seviye ' + state.level, C.W / 2, C.H / 2);
+    }
   }
   if (state.status === 'over' || state.status === 'won') {
     ctx.fillStyle = 'rgba(0,0,0,0.65)';
     ctx.fillRect(0, C.H / 2 - 60, C.W, 120);
-    ctx.font = 'bold 24px system-ui, sans-serif';
+    ctx.font = 'bold 22px system-ui, sans-serif';
     if (state.status === 'over') {
       ctx.fillStyle = '#ff6b6b';
-      ctx.fillText(state.overReason, C.W / 2, C.H / 2 - 18);
+      ctx.fillText(state.overReason, C.W / 2, C.H / 2 - 22);
+      ctx.font = '16px system-ui, sans-serif';
+      ctx.fillStyle = '#ffd1d1';
+      ctx.fillText('Haklar bitti · Seviye ' + state.level, C.W / 2, C.H / 2 + 4);
     } else {
       ctx.fillStyle = '#7bed9f';
       ctx.fillText('Kazandın: 10 seviye tamam', C.W / 2, C.H / 2 - 18);
     }
-    ctx.font = '15px system-ui, sans-serif';
+    ctx.font = '16px system-ui, sans-serif';
     ctx.fillStyle = '#ffffff';
-    ctx.fillText('Skor ' + state.score + ' — R, Boşluk veya tık: yeniden', C.W / 2, C.H / 2 + 20);
+    ctx.fillText('Skor ' + state.score + ' — ' + (touch ? 'dokun: yeniden' : 'R, Boşluk veya tık: yeniden'), C.W / 2, C.H / 2 + 32);
   }
 }
 

@@ -7,7 +7,10 @@ var C = {
   BURST_R: 40,
   AIM_TIME: 9,
   LEVELS: 10,
-  SPEED_MIN: 45, SPEED_MAX: 95
+  SPEED_MIN: 45, SPEED_MAX: 95,
+  TRIES: 3,            // seviye başına deneme hakkı; kaybedince aynı seviye yeniden, baştan değil
+  RETRY_PAUSE: 1.4,    // başarısız denemeden sonra mesajın ekranda kaldığı süre (sn)
+  QUOTA_BASE: 0.15, QUOTA_STEP: 0.05, QUOTA_MAX: 0.75 // kota oranı = BASE + STEP × (seviye − 1)
 };
 
 function mulberry32(a) {
@@ -27,7 +30,7 @@ function rnd(s) {
 }
 
 function orbCount(level) { return Math.min(40, 14 + 3 * (level - 1)); }
-function quotaFor(level, n) { return Math.ceil(n * Math.min(0.75, 0.25 + 0.04 * (level - 1))); }
+function quotaFor(level, n) { return Math.ceil(n * Math.min(C.QUOTA_MAX, C.QUOTA_BASE + C.QUOTA_STEP * (level - 1))); }
 
 function spawnLevel(s) {
   var n = orbCount(s.level);
@@ -57,7 +60,8 @@ function createState(seed) {
     level: 1, score: 0, progress: 0,
     cursor: { x: C.W / 2, y: C.H / 2 },
     orbs: [], bursts: [], fired: false, caught: 0, quota: 0,
-    aimLeft: C.AIM_TIME, chainMax: 0, started: false,
+    aimLeft: C.AIM_TIME, chainMax: 0, started: false, intro: true,
+    tries: C.TRIES, retryMsg: '',
     time: 0, levelPause: 0, events: [], prevAction: false
   };
   spawnLevel(s);
@@ -88,12 +92,17 @@ function step(s, input, dt) {
   if (input.restart) {
     var ns = createState(((s.seed * 1664525 + 1013904223) >>> 0) || 7);
     for (var k in ns) s[k] = ns[k];
-    s.started = true;
+    s.started = true; s.intro = false;
     s.events = [{ type: 'restart' }];
     s.prevAction = !!input.action;
     return s;
   }
   if (s.status !== 'playing') return s;
+  // Açılış ekranı: hiçbir şey hareket etmez, süre işlemez; ilk Boşluk/dokunuş yalnızca ekranı kapatır.
+  if (s.intro) {
+    if (actionEdge) { s.intro = false; s.started = true; s.events.push({ type: 'begin' }); }
+    return s;
+  }
   s.time += dt;
 
   if (input.left || input.right || input.up || input.down || input.action || input.px != null) s.started = true;
@@ -110,7 +119,7 @@ function step(s, input, dt) {
   // seviye arası kısa bekleme
   if (s.levelPause > 0) {
     s.levelPause -= dt;
-    if (s.levelPause <= 0) { s.levelPause = 0; spawnLevel(s); }
+    if (s.levelPause <= 0) { s.levelPause = 0; s.retryMsg = ''; spawnLevel(s); }
     return s;
   }
 
@@ -129,9 +138,7 @@ function step(s, input, dt) {
     if (s.started) s.aimLeft -= dt;
     if (actionEdge) fire(s, s.cursor.x, s.cursor.y);
     else if (s.aimLeft <= 0) {
-      s.status = 'over';
-      s.overReason = 'Süre doldu: kıvılcım atılmadı';
-      s.events.push({ type: 'over' });
+      failTry(s, 'Süre doldu: kıvılcım atılmadı');
       return s;
     }
   }
@@ -165,6 +172,7 @@ function step(s, input, dt) {
       s.score += 5 * s.level;
       s.progress = s.score;
       s.events.push({ type: 'level', level: s.level });
+      s.tries = C.TRIES;
       if (s.level >= C.LEVELS) {
         s.status = 'won';
         s.overReason = '';
@@ -175,12 +183,25 @@ function step(s, input, dt) {
         s.fired = true;
       }
     } else {
-      s.status = 'over';
-      s.overReason = 'Zincir kısa kaldı: ' + s.caught + '/' + s.quota + ' küre';
-      s.events.push({ type: 'over' });
+      failTry(s, 'Zincir kısa kaldı: ' + s.caught + '/' + s.quota + ' küre');
     }
   }
   return s;
+}
+
+// Başarısız deneme: hak varsa aynı seviye yeni dizilişle yeniden başlar, yoksa oyun biter.
+function failTry(s, reason) {
+  s.tries--;
+  if (s.tries > 0) {
+    s.retryMsg = reason;
+    s.levelPause = C.RETRY_PAUSE;
+    s.fired = true;
+    s.events.push({ type: 'retry', tries: s.tries });
+  } else {
+    s.status = 'over';
+    s.overReason = reason;
+    s.events.push({ type: 'over' });
+  }
 }
 
 if (typeof module !== 'undefined') module.exports = { createState, step, C, burstRadius };

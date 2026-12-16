@@ -6,15 +6,15 @@
 <title>Kıvılcım Zinciri</title>
 <style>
   html, body { margin: 0; background: #0d1020; color: #c8d0ff; font-family: system-ui, sans-serif; }
-  main { display: flex; flex-direction: column; align-items: center; padding: 12px; }
-  canvas { width: min(96vw, 720px); height: auto; touch-action: none; border-radius: 6px; }
+  main { display: flex; flex-direction: column; align-items: center; padding: 8px; }
+  canvas { width: min(calc(100vw - 16px), 720px, calc((100vh - 60px) * 480 / 416)); height: auto; touch-action: none; border-radius: 6px; }
   p { margin: 8px 0 0; font-size: 14px; }
 </style>
 </head>
 <body>
 <main>
-  <canvas id="game" width="480" height="400"></canvas>
-  <p>Oklar/fare: nişan · Boşluk/tık: kıvılcım · R: yeniden · M: ses</p>
+  <canvas id="game" width="480" height="416"></canvas>
+  <p id="yardim">Oklar/fare: nişan · Boşluk/tık: kıvılcım · R: yeniden · M: ses</p>
 </main>
 <script>/* logic.js */
 // Kıvılcım Zinciri — saf oyun mantığı (DOM yok)
@@ -26,7 +26,10 @@ var C = {
   BURST_R: 40,
   AIM_TIME: 9,
   LEVELS: 10,
-  SPEED_MIN: 45, SPEED_MAX: 95
+  SPEED_MIN: 45, SPEED_MAX: 95,
+  TRIES: 3,            // seviye başına deneme hakkı; kaybedince aynı seviye yeniden, baştan değil
+  RETRY_PAUSE: 1.4,    // başarısız denemeden sonra mesajın ekranda kaldığı süre (sn)
+  QUOTA_BASE: 0.15, QUOTA_STEP: 0.05, QUOTA_MAX: 0.75 // kota oranı = BASE + STEP × (seviye − 1)
 };
 
 function mulberry32(a) {
@@ -46,7 +49,7 @@ function rnd(s) {
 }
 
 function orbCount(level) { return Math.min(40, 14 + 3 * (level - 1)); }
-function quotaFor(level, n) { return Math.ceil(n * Math.min(0.75, 0.25 + 0.04 * (level - 1))); }
+function quotaFor(level, n) { return Math.ceil(n * Math.min(C.QUOTA_MAX, C.QUOTA_BASE + C.QUOTA_STEP * (level - 1))); }
 
 function spawnLevel(s) {
   var n = orbCount(s.level);
@@ -76,7 +79,8 @@ function createState(seed) {
     level: 1, score: 0, progress: 0,
     cursor: { x: C.W / 2, y: C.H / 2 },
     orbs: [], bursts: [], fired: false, caught: 0, quota: 0,
-    aimLeft: C.AIM_TIME, chainMax: 0, started: false,
+    aimLeft: C.AIM_TIME, chainMax: 0, started: false, intro: true,
+    tries: C.TRIES, retryMsg: '',
     time: 0, levelPause: 0, events: [], prevAction: false
   };
   spawnLevel(s);
@@ -107,12 +111,17 @@ function step(s, input, dt) {
   if (input.restart) {
     var ns = createState(((s.seed * 1664525 + 1013904223) >>> 0) || 7);
     for (var k in ns) s[k] = ns[k];
-    s.started = true;
+    s.started = true; s.intro = false;
     s.events = [{ type: 'restart' }];
     s.prevAction = !!input.action;
     return s;
   }
   if (s.status !== 'playing') return s;
+  // Açılış ekranı: hiçbir şey hareket etmez, süre işlemez; ilk Boşluk/dokunuş yalnızca ekranı kapatır.
+  if (s.intro) {
+    if (actionEdge) { s.intro = false; s.started = true; s.events.push({ type: 'begin' }); }
+    return s;
+  }
   s.time += dt;
 
   if (input.left || input.right || input.up || input.down || input.action || input.px != null) s.started = true;
@@ -129,7 +138,7 @@ function step(s, input, dt) {
   // seviye arası kısa bekleme
   if (s.levelPause > 0) {
     s.levelPause -= dt;
-    if (s.levelPause <= 0) { s.levelPause = 0; spawnLevel(s); }
+    if (s.levelPause <= 0) { s.levelPause = 0; s.retryMsg = ''; spawnLevel(s); }
     return s;
   }
 
@@ -148,9 +157,7 @@ function step(s, input, dt) {
     if (s.started) s.aimLeft -= dt;
     if (actionEdge) fire(s, s.cursor.x, s.cursor.y);
     else if (s.aimLeft <= 0) {
-      s.status = 'over';
-      s.overReason = 'Süre doldu: kıvılcım atılmadı';
-      s.events.push({ type: 'over' });
+      failTry(s, 'Süre doldu: kıvılcım atılmadı');
       return s;
     }
   }
@@ -184,6 +191,7 @@ function step(s, input, dt) {
       s.score += 5 * s.level;
       s.progress = s.score;
       s.events.push({ type: 'level', level: s.level });
+      s.tries = C.TRIES;
       if (s.level >= C.LEVELS) {
         s.status = 'won';
         s.overReason = '';
@@ -194,12 +202,25 @@ function step(s, input, dt) {
         s.fired = true;
       }
     } else {
-      s.status = 'over';
-      s.overReason = 'Zincir kısa kaldı: ' + s.caught + '/' + s.quota + ' küre';
-      s.events.push({ type: 'over' });
+      failTry(s, 'Zincir kısa kaldı: ' + s.caught + '/' + s.quota + ' küre');
     }
   }
   return s;
+}
+
+// Başarısız deneme: hak varsa aynı seviye yeni dizilişle yeniden başlar, yoksa oyun biter.
+function failTry(s, reason) {
+  s.tries--;
+  if (s.tries > 0) {
+    s.retryMsg = reason;
+    s.levelPause = C.RETRY_PAUSE;
+    s.fired = true;
+    s.events.push({ type: 'retry', tries: s.tries });
+  } else {
+    s.status = 'over';
+    s.overReason = reason;
+    s.events.push({ type: 'over' });
+  }
 }
 
 if (typeof module !== 'undefined') module.exports = { createState, step, C, burstRadius };
@@ -208,6 +229,7 @@ if (typeof window !== 'undefined') window.GameLogic = { createState, step, C, bu
 </script>
 <script>/* render.js */
 // Kıvılcım Zinciri — çizim (state'i değiştirmez)
+var HUD_H = 56; // alt gösterge yüksekliği (iki satır)
 var DEPTH_COLORS = ['#ffd166', '#ff9f43', '#ff6b6b', '#e056fd', '#7d5fff', '#48dbfb'];
 
 function draw(ctx, state, view) {
@@ -218,7 +240,7 @@ function draw(ctx, state, view) {
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#0d1020';
-  ctx.fillRect(0, 0, C.W, C.H + 40);
+  ctx.fillRect(0, 0, C.W, C.H + HUD_H);
   if (shake > 0) ctx.translate((view.jx || 0) * shake, (view.jy || 0) * shake);
 
   // alan
@@ -269,49 +291,87 @@ function draw(ctx, state, view) {
   }
   ctx.restore();
 
-  // gösterge çubuğu: skor / seviye / zincir / süre / rekor
+  // gösterge: 1. satır skor / seviye / rekor, 2. satır zincir / hak / süre
+  var touch = !!view.touch;
   ctx.fillStyle = '#151a33';
-  ctx.fillRect(0, C.H, C.W, 40);
-  ctx.font = '14px system-ui, sans-serif';
+  ctx.fillRect(0, C.H, C.W, HUD_H);
+  ctx.font = '17px system-ui, sans-serif';
   ctx.textAlign = 'left';
   ctx.fillStyle = '#ffffff';
-  ctx.fillText('Skor ' + state.score + '   Seviye ' + state.level + '/' + C.LEVELS, 10, C.H + 25);
-  ctx.fillStyle = state.caught >= state.quota ? '#7bed9f' : '#ffd166';
-  ctx.fillText('Zincir ' + state.caught + '/' + state.quota, 200, C.H + 25);
-  if (!state.fired && state.status === 'playing') {
-    ctx.fillStyle = state.aimLeft < 3 ? '#ff6b6b' : '#c8d0ff';
-    ctx.fillText('Süre ' + Math.max(0, state.aimLeft).toFixed(1), 300, C.H + 25);
-  }
+  ctx.fillText('Skor ' + state.score + '   Seviye ' + state.level + '/' + C.LEVELS, 10, C.H + 21);
   ctx.textAlign = 'right';
   ctx.fillStyle = '#c8d0ff';
-  ctx.fillText('Rekor ' + (view.best || 0) + (view.muted ? '  [ses kapalı]' : ''), C.W - 10, C.H + 25);
+  ctx.fillText('Rekor ' + (view.best || 0) + (view.muted ? ' · ses kapalı' : ''), C.W - 10, C.H + 21);
+  ctx.textAlign = 'left';
+  ctx.font = 'bold 17px system-ui, sans-serif';
+  ctx.fillStyle = state.caught >= state.quota ? '#7bed9f' : '#ffd166';
+  ctx.fillText('Zincir ' + state.caught + '/' + state.quota, 10, C.H + 44);
+  ctx.font = '17px system-ui, sans-serif';
+  ctx.fillStyle = '#c8d0ff';
+  var dots = ''; for (var h = 0; h < C.TRIES; h++) dots += h < state.tries ? '●' : '○';
+  ctx.fillText('Hak ' + dots, 170, C.H + 44);
+  if (!state.fired && state.status === 'playing' && !state.intro) {
+    ctx.textAlign = 'right';
+    ctx.fillStyle = state.aimLeft < 3 ? '#ff6b6b' : '#c8d0ff';
+    ctx.fillText('Süre ' + Math.max(0, state.aimLeft).toFixed(1), C.W - 10, C.H + 44);
+  }
 
-  // ipucu / bitiş ekranı
   ctx.textAlign = 'center';
-  if (state.status === 'playing' && !state.started) {
+  // açılış ekranı: ad, kural, cihaza göre kontrol
+  if (state.status === 'playing' && state.intro) {
+    ctx.fillStyle = 'rgba(8,10,24,0.86)';
+    ctx.fillRect(0, 0, C.W, C.H);
+    ctx.fillStyle = '#ffd166';
+    ctx.font = 'bold 28px system-ui, sans-serif';
+    ctx.fillText('Kıvılcım Zinciri', C.W / 2, 52);
+    ctx.fillStyle = '#e6eaff';
+    ctx.font = '17px system-ui, sans-serif';
+    var lines = ['Tek kıvılcım at. Patlamaya değen küre de patlar,', 'onun patlaması da yanındakini: zincir.',
+      'Zincirde kota kadar küre yakala (Zincir x/y).', 'Her seviyede 3 hakkın var; 9 sn içinde at.',
+      touch ? 'Ekrana dokun: o noktaya kıvılcım at' : 'Fare/oklar: nişan · Tık/Boşluk: kıvılcım at'];
+    for (var j = 0; j < lines.length; j++) ctx.fillText(lines[j], C.W / 2, 100 + j * 32);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 20px system-ui, sans-serif';
+    ctx.fillText(touch ? 'Başlamak için dokun' : 'Başlamak için Boşluk / tıkla', C.W / 2, C.H - 36);
+  } else if (state.status === 'playing' && !state.fired && state.level === 1 && state.tries === C.TRIES) {
+    // ilk atışa kadar kısa hatırlatma
     ctx.fillStyle = 'rgba(255,255,255,0.85)';
-    ctx.font = '15px system-ui, sans-serif';
-    ctx.fillText('Oklar/fare ile nişan al, Boşluk/tık ile kıvılcımı at', C.W / 2, 24);
+    ctx.font = '16px system-ui, sans-serif';
+    ctx.fillText(touch ? 'Kürelerin sık olduğu yere dokun' : 'Kürelerin sık olduğu yere nişan al, Boşluk/tık', C.W / 2, 24);
   }
   if (state.levelPause > 0) {
-    ctx.fillStyle = '#7bed9f';
-    ctx.font = 'bold 22px system-ui, sans-serif';
-    ctx.fillText('Seviye ' + state.level, C.W / 2, C.H / 2);
+    if (state.retryMsg) {
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.fillRect(0, C.H / 2 - 44, C.W, 88);
+      ctx.fillStyle = '#ffb36b';
+      ctx.font = 'bold 20px system-ui, sans-serif';
+      ctx.fillText(state.retryMsg, C.W / 2, C.H / 2 - 12);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '17px system-ui, sans-serif';
+      ctx.fillText('Seviye ' + state.level + ' yeniden · kalan hak ' + state.tries, C.W / 2, C.H / 2 + 20);
+    } else {
+      ctx.fillStyle = '#7bed9f';
+      ctx.font = 'bold 22px system-ui, sans-serif';
+      ctx.fillText('Seviye ' + state.level, C.W / 2, C.H / 2);
+    }
   }
   if (state.status === 'over' || state.status === 'won') {
     ctx.fillStyle = 'rgba(0,0,0,0.65)';
     ctx.fillRect(0, C.H / 2 - 60, C.W, 120);
-    ctx.font = 'bold 24px system-ui, sans-serif';
+    ctx.font = 'bold 22px system-ui, sans-serif';
     if (state.status === 'over') {
       ctx.fillStyle = '#ff6b6b';
-      ctx.fillText(state.overReason, C.W / 2, C.H / 2 - 18);
+      ctx.fillText(state.overReason, C.W / 2, C.H / 2 - 22);
+      ctx.font = '16px system-ui, sans-serif';
+      ctx.fillStyle = '#ffd1d1';
+      ctx.fillText('Haklar bitti · Seviye ' + state.level, C.W / 2, C.H / 2 + 4);
     } else {
       ctx.fillStyle = '#7bed9f';
       ctx.fillText('Kazandın: 10 seviye tamam', C.W / 2, C.H / 2 - 18);
     }
-    ctx.font = '15px system-ui, sans-serif';
+    ctx.font = '16px system-ui, sans-serif';
     ctx.fillStyle = '#ffffff';
-    ctx.fillText('Skor ' + state.score + ' — R, Boşluk veya tık: yeniden', C.W / 2, C.H / 2 + 20);
+    ctx.fillText('Skor ' + state.score + ' — ' + (touch ? 'dokun: yeniden' : 'R, Boşluk veya tık: yeniden'), C.W / 2, C.H / 2 + 32);
   }
 }
 
@@ -333,7 +393,15 @@ function bootstrap() {
   var ctx = canvas.getContext('2d');
   var DT = 1 / 60;
   var input = { left: false, right: false, up: false, down: false, action: false, restart: false, px: null, py: null, tap: false };
-  var view = { shake: 0, jx: 0, jy: 0, best: 0, muted: false };
+  var view = { shake: 0, jx: 0, jy: 0, best: 0, muted: false, touch: false };
+  // Dokunmatik cihazda yazılar dokunuşu anlatır (ilk dokunuş da açar)
+  try { view.touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); } catch (e) { view.touch = false; }
+  function applyDevice() {
+    var p = document.getElementById('yardim');
+    if (p) p.textContent = view.touch ? 'Dokun: o noktaya kıvılcım at · Seviye başına 3 hak'
+      : 'Oklar/fare: nişan · Boşluk/tık: kıvılcım · R: yeniden · M: ses';
+  }
+  applyDevice();
   var audio = null;
   var state = L.createState((Math.floor(Math.random() * 1e9) >>> 0) || 1);
 
@@ -374,6 +442,7 @@ function bootstrap() {
       if (ev.type === 'fire') { view.shake = 4; tone(220, 0.12, 'triangle', 0.1); }
       else if (ev.type === 'catch') { tone(330 + Math.min(ev.depth, 12) * 60, 0.09, 'sine', 0.06); }
       else if (ev.type === 'level') { tone(660, 0.15, 'square', 0.05); }
+      else if (ev.type === 'retry') { view.shake = 4; tone(160, 0.2, 'sawtooth', 0.06); }
       else if (ev.type === 'over') { view.shake = 6; tone(110, 0.3, 'sawtooth', 0.08); saveBest(); }
       else if (ev.type === 'won') { tone(880, 0.3, 'square', 0.06); saveBest(); }
     }
@@ -408,6 +477,7 @@ function bootstrap() {
   });
   canvas.addEventListener('pointerdown', function (e) {
     ensureAudio();
+    if (e.pointerType === 'touch' && !view.touch) { view.touch = true; applyDevice(); }
     if (e.preventDefault) e.preventDefault();
     if (isOver()) { input.restart = true; return; }
     var p = toGame(e); input.px = p.x; input.py = p.y; input.action = true; input.tap = true;

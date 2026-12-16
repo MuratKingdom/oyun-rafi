@@ -6,15 +6,15 @@
 <title>Kıvılcım Zinciri</title>
 <style>
   html, body { margin: 0; background: #0d1020; color: #c8d0ff; font-family: system-ui, sans-serif; }
-  main { display: flex; flex-direction: column; align-items: center; padding: 12px; }
-  canvas { width: min(96vw, 720px); height: auto; touch-action: none; border-radius: 6px; }
+  main { display: flex; flex-direction: column; align-items: center; padding: 8px; }
+  canvas { width: min(calc(100vw - 16px), 720px, calc((100vh - 60px) * 480 / 416)); height: auto; touch-action: none; border-radius: 6px; }
   p { margin: 8px 0 0; font-size: 14px; }
 </style>
 </head>
 <body>
 <main>
-  <canvas id="game" width="480" height="400"></canvas>
-  <p>Oklar/fare: nişan · Boşluk/tık: kıvılcım · R: yeniden · M: ses</p>
+  <canvas id="game" width="480" height="416"></canvas>
+  <p id="yardim">Oklar/fare: nişan · Boşluk/tık: kıvılcım · R: yeniden · M: ses</p>
 </main>
 <script src="logic.js"></script>
 <script src="render.js"></script>
