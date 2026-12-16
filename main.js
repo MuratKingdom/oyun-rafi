@@ -5,6 +5,18 @@ function bootstrap() {
   var R = (typeof window !== 'undefined' && window.GameRender) || require('./render.js');
   var canvas = document.getElementById('game');
   var ctx = canvas.getContext('2d');
+  var touch = false;
+  try { touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); } catch (e) { touch = false; }
+  // Dikey ve dar ekranda (telefon) 3x4 yerlesim: makineler ve yazilar buyuk kalir.
+  var tall = typeof window.innerWidth === 'number' && window.innerWidth < 700 && window.innerHeight > window.innerWidth;
+  var lay = R.setLayout && R.setLayout(tall ? 'tall' : 'wide');
+  if (lay) { canvas.width = lay.W; canvas.height = lay.H; }
+  var hint = document.getElementById && document.getElementById('hint');
+  function setHint() {
+    if (!hint || hint === canvas) return;
+    hint.textContent = touch ? 'Makineye dokun: onar · bitince dokun: yeniden' : 'Oklar/WASD: seç · Boşluk/E veya tık: onar · R: yeniden · M: ses';
+  }
+  setHint();
   var DT = 1 / 60;
   var best = 0;
   try { best = parseInt(localStorage.getItem('carkvardiya-best') || '0', 10) || 0; } catch (e) { best = 0; }
@@ -32,7 +44,8 @@ function bootstrap() {
 
   function onEvents(ev) {
     for (var i = 0; i < ev.length; i++) {
-      if (ev[i] === 'repair') beep(660, 0.08);
+      if (ev[i] === 'begin') beep(520, 0.08);
+      else if (ev[i] === 'repair') beep(660, 0.08);
       else if (ev[i] === 'break') { beep(120, 0.2); shake = 0.2; }
       else if (ev[i] === 'poor') beep(200, 0.1);
       else if (ev[i] === 'move') beep(440, 0.02);
@@ -51,6 +64,7 @@ function bootstrap() {
   function onKey(e) {
     var k = e.key, c = e.code;
     var used = true;
+    if (touch) { touch = false; setHint(); }
     if (k === 'r' || k === 'R' || c === 'KeyR') { restart(); }
     else if (k === 'm' || k === 'M' || c === 'KeyM') { muted = !muted; }
     else if (k === 'ArrowLeft' || k === 'a' || k === 'A') pending.dx = -1;
@@ -58,13 +72,16 @@ function bootstrap() {
     else if (k === 'ArrowUp' || k === 'w' || k === 'W') pending.dy = -1;
     else if (k === 'ArrowDown' || k === 's' || k === 'S') pending.dy = 1;
     else if (k === ' ' || k === 'Enter' || k === 'e' || k === 'E') {
-      if (state.status !== 'playing') { if (overFrames > 24) restart(); }
+      if (state.status === 'ready') pending.start = true;
+      else if (state.status !== 'playing') { if (overFrames > 24) restart(); }
       else pending.repair = true;
     } else used = false;
     if (used && e.preventDefault) e.preventDefault();
   }
 
   function onPointer(e) {
+    if (e.pointerType) { var tt = e.pointerType === 'touch' || e.pointerType === 'pen'; if (tt !== touch) { touch = tt; setHint(); } }
+    if (state.status === 'ready') { pending.start = true; return; }
     if (state.status !== 'playing') { if (overFrames > 24) restart(); return; }
     var rect = canvas.getBoundingClientRect();
     var sx = canvas.width / (rect.width || canvas.width);
@@ -88,12 +105,12 @@ function bootstrap() {
       L.step(state, input, DT);
       onEvents(state.events);
       if (was === 'playing' && state.status !== 'playing') finish();
-      if (state.status !== 'playing') overFrames++;
+      if (state.status === 'won' || state.status === 'over') overFrames++;
       acc -= DT; n++;
     }
     if (n === 5) acc = 0;
     shake = Math.max(0, shake - 1 / 60);
-    R.draw(ctx, state, { best: best, shake: shake });
+    R.draw(ctx, state, { best: best, shake: shake, touch: touch });
     window.requestAnimationFrame(frame);
   }
   window.requestAnimationFrame(frame);
