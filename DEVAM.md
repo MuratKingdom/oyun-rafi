@@ -37,7 +37,8 @@ içindir. Önce bunu, sonra `README.md`'yi oku.
 - Hook'lar `main`'den açılan oturumlarda çalışır: bozuk JSON commit'ini ve 40 KB üstü tasarım
   belgesinin tek seferde okunmasını engeller, `main`'e push'ta uyarır. Oyun dallarında (`oyun/<ad>`)
   çatı yok; orada kullanmak için dala ayrıca alınmalı.
-- Ayar henüz yapılmadı: `/start` ya da `/project-settings` ile motor (Web) ve proje bilgisi girilmeli.
+- `project.yaml`'da `modes.automation: autonomous` (Gamer rutini gözetimsiz çalışsın diye, #54'ten alındı).
+  Motor (Web) ve proje bilgisi henüz girilmedi: `/project-settings` ile girilebilir.
 
 ## Raftaki oyunlar
 
