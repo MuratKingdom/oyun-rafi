@@ -7,12 +7,13 @@
 <style>
   html,body{margin:0;background:#020617;color:#cbd5e1;font-family:system-ui,sans-serif;text-align:center}
   canvas{display:block;margin:8px auto 0;max-width:100%;height:auto;touch-action:manipulation}
-  p{margin:6px 0;font-size:14px}
+  p{margin:8px 16px;font-size:15px}
+  body{touch-action:manipulation;user-select:none;-webkit-user-select:none}
 </style>
 </head>
 <body>
 <canvas id="game" width="640" height="400"></canvas>
-<p>Sol / Sağ (veya A / D, dokunuş): odun mu yiyecek mi topla · Boşluk: değiştir · R: yeniden · M: ses</p>
+<p id="yardim">Sol / Sağ (veya A / D, ekranın sol/sağ yarısına dokun): odun mu yiyecek mi topla · Boşluk: değiştir · R: yeniden · M: ses</p>
 <script src="logic.js"></script>
 <script src="render.js"></script>
 <script src="main.js"></script>

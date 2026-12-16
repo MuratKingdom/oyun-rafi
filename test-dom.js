@@ -57,10 +57,11 @@ try {
 frames(120);
 check('T5b çizim çağrıları', calls > 0, calls + ' çağrı');
 
+check('T5e açılışta hazır ekranı, gün akmıyor', game.getState().status === 'ready' && game.getState().t === 0, game.getState().status);
 var before = game.getState().target;
 winL.keydown({ key: 'ArrowRight', preventDefault: function () {} });
 frames(30);
-check('T5c girdi bağlı', game.getState().target !== before, before + ' -> ' + game.getState().target);
+check('T5c girdi bağlı (sağ ok başlatır ve yiyeceği seçer)', game.getState().status === 'playing' && game.getState().target !== before, before + ' -> ' + game.getState().target);
 
 game.getState().status = 'over';
 game.getState().overReason = 'test';
