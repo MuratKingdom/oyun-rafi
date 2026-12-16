@@ -10,10 +10,10 @@ var ctx = new Proxy({}, {
 });
 var canvasListeners = {};
 var canvas = {
-  width: 528, height: 600,
+  width: 528, height: 628,
   getContext: function () { return ctx; },
   addEventListener: function (n, f) { canvasListeners[n] = f; },
-  getBoundingClientRect: function () { return { left: 0, top: 0, width: 528, height: 600 }; }
+  getBoundingClientRect: function () { return { left: 0, top: 0, width: 528, height: 628 }; }
 };
 var winListeners = {}, rafQ = [];
 global.document = { readyState: 'complete', getElementById: function () { return canvas; }, addEventListener: function () {} };
@@ -50,14 +50,22 @@ try { frames(120); } catch (e) { threw = e; }
 check('T5b 120 karede çizim çağrısı > 0', !threw && ctxCalls > 0, 'çağrı=' + ctxCalls);
 
 var st = window.GameMain.getState && window.GameMain.getState();
+check('T5e açılışta hazır ekranı, gelgit akmıyor', st.status === 'ready' && st.time === 0 && st.tideTimer === 10, st.status);
 var before = st ? JSON.stringify({ cx: st.cx, cy: st.cy, h: st.h }) : '';
 key('ArrowLeft', 'ArrowLeft'); frames(2); key(' ', 'Space'); frames(28);
 st = window.GameMain.getState();
 var after = JSON.stringify({ cx: st.cx, cy: st.cy, h: st.h });
-check('T5c tuş girdisi 30 karede state değiştiriyor', before !== after);
+check('T5c tuş girdisi (ilk tuş başlatır, Boşluk yükseltir)', st.status === 'playing' && before !== after);
+// T5f: sol ok ilk tuşta yalnızca başlattı, imleç yerinde kaldı
+check('T5f ilk tuş imleci oynatmıyor', st.cx === 5 && st.cy === 6, st.cx + ',' + st.cy);
 
+// T5g: aynı karede iki sağ ok basışı imleci iki kare taşır
+var cx0 = st.cx; key('ArrowRight', 'ArrowRight'); key('ArrowRight', 'ArrowRight'); frames(1);
+check('T5g hızlı basışlar kaybolmuyor', window.GameMain.getState().cx === cx0 + 2, cx0 + ' → ' + window.GameMain.getState().cx);
+st = window.GameMain.getState();
 st.status = 'over'; st.overReason = 'test';
 key('r', 'KeyR'); frames(2);
 check('T5d R ile yeniden başlatma', window.GameMain.getState().status === 'playing');
 
+console.log(fails ? 'ÖZET: ' + fails + ' FAIL' : 'ÖZET: hepsi PASS');
 if (fails) process.exit(1);

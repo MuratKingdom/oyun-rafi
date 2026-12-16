@@ -11,6 +11,16 @@ function bootstrap() {
   var state = L.createState((Date.now() & 0x7fffffff) || 1);
   var pending = { moveX: 0, moveY: 0, action: false, tapX: null, tapY: null };
   var fx = [], shake = 0, muted = false, audio = null, acc = 0, last = null, now = 0;
+  var msg = { text: '', life: 0 }; // kısa uyarı yazısı (ör. "Kum yetmiyor")
+  var DENY = { kum: 'Kum yetmiyor: biraz bekle', 'köy': 'Köy karesi yükseltilemez', su: 'Batmış kare yükseltilemez', tavan: 'Bu kare en yüksekte (15)' };
+  // Dokunmatik cihazda yardım yazıları dokunuşa göre.
+  var touch = false;
+  try { touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); } catch (e) { touch = false; }
+  function touchHelp() {
+    var el = document.getElementById('hint');
+    if (touch && el && el !== canvas) el.textContent = 'Kareye dokun: 1 kumla yükselt · Kırmızı kareler sıradaki gelgitte batar · Etrafı yüksek setle çevrili alçak kare batmaz · Köy en az ' + L.C.MIN_DRY + ' kuru kareyle geçinir · Bitince dokun: yeniden başla';
+  }
+  touchHelp();
 
   function initAudio() {
     if (audio || muted) return;
@@ -31,9 +41,10 @@ function bootstrap() {
   function saveBest() {
     if (state.score > best) { best = state.score; try { localStorage.setItem(KEY, String(best)); } catch (e) {} }
   }
+  // Yeniden başlatmayı oyuncu seçti: hazır ekranı atlanır.
   function restart() {
-    state = L.createState((Date.now() & 0x7fffffff) || 1);
-    fx = []; shake = 0; acc = 0;
+    state = L.start(L.createState((Date.now() & 0x7fffffff) || 1));
+    fx = []; shake = 0; acc = 0; msg.life = 0;
     tone(520, 0.08, 'triangle');
   }
 
@@ -43,11 +54,12 @@ function bootstrap() {
     var game = true;
     if (k === 'r' || k === 'R' || c === 'KeyR') { restart(); }
     else if (k === 'm' || k === 'M' || c === 'KeyM') { muted = !muted; }
-    else if (state.status !== 'playing' && (k === ' ' || k === 'Enter')) { restart(); }
-    else if (k === 'ArrowLeft' || k === 'a' || k === 'A') pending.moveX = -1;
-    else if (k === 'ArrowRight' || k === 'd' || k === 'D') pending.moveX = 1;
-    else if (k === 'ArrowUp' || k === 'w' || k === 'W') pending.moveY = -1;
-    else if (k === 'ArrowDown' || k === 's' || k === 'S') pending.moveY = 1;
+    else if ((state.status === 'over' || state.status === 'won') && (k === ' ' || k === 'Enter')) { restart(); }
+    // aynı karede gelen birden çok basış toplanır (hızlı basışta imleç kaymasın)
+    else if (k === 'ArrowLeft' || k === 'a' || k === 'A') pending.moveX -= 1;
+    else if (k === 'ArrowRight' || k === 'd' || k === 'D') pending.moveX += 1;
+    else if (k === 'ArrowUp' || k === 'w' || k === 'W') pending.moveY -= 1;
+    else if (k === 'ArrowDown' || k === 's' || k === 'S') pending.moveY += 1;
     else if (k === ' ' || k === 'Enter') pending.action = true;
     else game = false;
     if (game && e.preventDefault) e.preventDefault();
@@ -55,7 +67,9 @@ function bootstrap() {
 
   canvas.addEventListener('pointerdown', function (e) {
     initAudio();
-    if (state.status !== 'playing') { restart(); return; }
+    if (e && e.pointerType === 'touch' && !touch) { touch = true; touchHelp(); }
+    if (state.status === 'over' || state.status === 'won') { restart(); return; }
+    if (state.status === 'ready') { pending.action = true; if (e.preventDefault) e.preventDefault(); return; }
     var r = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0, width: canvas.width, height: canvas.height };
     var sx = canvas.width / (r.width || canvas.width), sy = canvas.height / (r.height || canvas.height);
     var x = Math.floor(((e.clientX - r.left) * sx) / R.CELL);
@@ -68,7 +82,10 @@ function bootstrap() {
     for (var i = 0; i < state.events.length; i++) {
       var ev = state.events[i];
       if (ev.t === 'raise') { fx.push({ t: 'raise', x: ev.x, y: ev.y, life: 0.2 }); tone(300 + 30 * Math.min(12, state.h[L.idx(ev.x, ev.y)]), 0.06, 'square'); }
-      else if (ev.t === 'deny') { fx.push({ t: 'deny', x: ev.x, y: ev.y, life: 0.2 }); tone(120, 0.08, 'sawtooth', 0.04); }
+      else if (ev.t === 'deny') {
+        fx.push({ t: 'deny', x: ev.x, y: ev.y, life: 0.2 }); tone(120, 0.08, 'sawtooth', 0.04);
+        msg.text = DENY[ev.why] || ''; msg.life = 1.4;
+      }
       else if (ev.t === 'tide') { if (ev.lost > 0) shake = 1; tone(160, 0.25, 'sine', 0.1); }
       else if (ev.t === 'over') { tone(90, 0.4, 'sawtooth', 0.08); saveBest(); }
       else if (ev.t === 'won') { tone(660, 0.15, 'triangle'); tone(880, 0.3, 'triangle'); saveBest(); }
@@ -90,7 +107,8 @@ function bootstrap() {
     if (steps === 5) acc = 0;
     for (var i = fx.length - 1; i >= 0; i--) { fx[i].life -= el; if (fx[i].life <= 0) fx.splice(i, 1); }
     shake = Math.max(0, shake - el / 0.2);
-    R.draw(ctx, state, { logic: L, now: now, fx: fx, shake: shake, best: best, muted: muted });
+    msg.life = Math.max(0, msg.life - el);
+    R.draw(ctx, state, { logic: L, now: now, fx: fx, shake: shake, best: best, muted: muted, touch: touch, msg: msg.life > 0 ? msg.text : '' });
     window.requestAnimationFrame(frame);
   }
   window.requestAnimationFrame(frame);
