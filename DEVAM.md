@@ -43,6 +43,14 @@ içindir. Önce bunu, sonra `README.md`'yi oku.
 - `project.yaml`'da `modes.automation: autonomous` (Gamer rutini gözetimsiz çalışsın diye, #54'ten alındı).
   Motor (Web) ve proje bilgisi henüz girilmedi: `/project-settings` ile girilebilir.
 
+## Raf denetimi (16 Aralık 2026)
+
+`production/playtests/2026-12-16-raf-denetimi/README.md`: Sekme Gücü dışındaki 20 oyun telefon ve masaüstü
+boyutunda oynandı ve puanlandı. Sonuç: 3 RAFA KOY (yigindenge, kancatirmanis, ruzgar-kati), 13 DÜZELT, 4 KES
+(ambarhesabi, kayartas, sonkuyu, tohumpayi). Bugün rafta olan gravtunel ise "düzelt, olmazsa kes" durumunda.
+Ortak sorunlar: başlangıç ekranı yok, ekrandaki yardım yalnızca klavyeyi anlatıyor, asıl kural README'de kalıyor.
+Hangi oyunun kesileceğine ve düzeltmelerin sırasına Murat karar verecek.
+
 ## Raftaki oyunlar
 
 | Oyun | Dal | Durum |
