@@ -3,7 +3,7 @@ var fails = 0;
 function check(n, ok, i) { console.log((ok ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : '')); if (!ok) fails++; }
 var calls = 0, rafQ = [], listeners = {}, cl = {};
 var ctx = new Proxy({}, { get: function (t, p) { if (p in t) return t[p]; if (p === 'createRadialGradient') return function () { calls++; return { addColorStop: function () {} }; }; return function () { calls++; }; }, set: function (t, p, v) { t[p] = v; return true; } });
-var canvas = { width: 480, height: 500, getContext: function () { return ctx; }, addEventListener: function (n, f) { cl[n] = f; }, getBoundingClientRect: function () { return { left: 0, top: 0, width: 480, height: 500 }; } };
+var canvas = { width: 480, height: 640, getContext: function () { return ctx; }, addEventListener: function (n, f) { cl[n] = f; }, getBoundingClientRect: function () { return { left: 0, top: 0, width: 480, height: 640 }; } };
 global.document = { readyState: 'complete', getElementById: function () { return canvas; }, addEventListener: function () {} };
 function FakeAudio() { return { createOscillator: function () { return { frequency: {}, connect: function () {}, start: function () {}, stop: function () {} }; }, createGain: function () { return { gain: { exponentialRampToValueAtTime: function () {} }, connect: function () {} }; }, destination: {}, currentTime: 0 }; }
 global.window = { addEventListener: function (n, f) { listeners[n] = f; }, requestAnimationFrame: function (f) { rafQ.push(f); }, AudioContext: FakeAudio };
@@ -34,5 +34,14 @@ sp0 = Math.hypot(api.getState().vx, api.getState().vy);
 cl.pointerdown({ clientX: 400, clientY: 100, preventDefault: function () {} }); frames(20); cl.pointerup({});
 s = api.getState();
 check('T5e sağ yarıya dokunma itki verir', s.started && Math.hypot(s.vx, s.vy) > sp0 + 1);
+// T5f — R oyun sırasında da yeniden başlatır
+s = api.getState(); s.score = 3;
+key('keydown', 'r'); key('keyup', 'r'); frames(2);
+check('T5f R oyun sırasında yeniden başlatır', api.getState() !== s && api.getState().score === 0 && !api.getState().started);
+// T5g — sol yarıya dokunma fren (yavaşlatır)
+sp0 = Math.hypot(api.getState().vx, api.getState().vy);
+cl.pointerdown({ clientX: 60, clientY: 100, pointerType: 'touch', preventDefault: function () {} }); frames(20); cl.pointerup({});
+s = api.getState();
+check('T5g sol yarıya dokunma yavaşlatır', s.started && Math.hypot(s.vx, s.vy) < sp0 - 1);
 console.log(fails ? 'ÖZET: ' + fails + ' FAIL' : 'ÖZET: hepsi PASS');
 if (fails) process.exit(1);

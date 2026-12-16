@@ -17,16 +17,21 @@ internet bağlantısı gerekmez.
 ## Kontroller
 - **Boşluk / ↑ / W** (basılı tut): hız yönünde it — hızlanırsın, yörüngenin karşı tarafı yükselir
 - **↓ / S / Shift** (basılı tut): hızına ters it — yavaşlarsın, yörüngenin karşı tarafı alçalır
-- **Dokunma / fare:** tuvalin sağ yarısına basılı tut = hızlan, sol yarısına = yavaşla
-- **R** (veya oyun bitince Boşluk / tıklama): yeniden başla
+- **Dokunma / fare:** tuvalin sağ yarısına basılı tut = hızlan, sol yarısına = yavaşla (dokunmatikte altta "◀ yavaşla / hızlan ▶" etiketleri)
+- **R:** oyun sırasında da yeniden başlatır (oyun bitince Boşluk / dokunma / tıklama da)
+- Oyun ilk itkiye kadar bekler: gemi döner ama yakıt azalmaz, kaybedilmez; ekranda "Başlamak için…" yazar
+- Alt paneldeki yardım ve sayfa altındaki satır cihaza göre değişir (dokunmatik / klavye)
 - **M:** sesi aç/kapat
 
 ## Ana mekanik, amaç ve kurallar
 - Gemi merkezdeki yıldızın ters-kare çekiminde serbestçe döner; dümen yok, yalnızca hız
-  yönünde ileri/geri itki var. Mavi noktalar itkisiz gelecek 6 saniyelik yolu gösterir.
+  yönünde ileri/geri itki var. Mavi noktalar itkisiz gelecek 6 saniyelik yolu gösterir;
+  yol kırmızı sınırı aşıyor ya da yıldıza iniyorsa noktalar **kırmızı** olur ve altta "yavaşla!" / "hızlan!" uyarısı çıkar.
+- Asıl kural ekranda yazar: hızlanınca yörüngenin karşı tarafı yükselir, yavaşlayınca alçalır.
+- İlk işaret öğreticidir: yörüngenin tam karşısında, 22 px dışarıda; tek kısa itkiyle (~0,2 sn) alınır.
 - Yeşil halkaya değmek 1 işarettir: yakıt eklenir (32'den başlayıp 14'e kadar azalır) ve yeni
   işaret yıldızın başka bir yanında, farklı bir yarıçapta çıkar.
-- İlk itkiden sonra yakıt saniyede 4 azalır, itki sırasında ek 15/sn harcanır.
+- İtki ivmesi 30 px/s² (`C.THRUST`, eskiden 70). İlk itkiden sonra yakıt saniyede 1 azalır (`C.DRAIN`, eskiden 4), itki sırasında ek 15/sn harcanır.
 - **Kayıp:** "Yıldıza düştün" (yıldıza çarpma), "Yörüngeden koptun: uzaya savruldun" (kesikli
   kırmızı sınırı aşma), "Yakıt bitti".
 - **Kazanç:** 15 işaret. Skor = toplanan işaret; rekor `localStorage`'da tutulur.
@@ -34,25 +39,27 @@ internet bağlantısı gerekmez.
 
 ## NE ÇALIŞIYOR
 - Ters-kare çekimli yörünge, hız yönünde itki/fren, yakıt tüketimi (kanıt: T1, T5c)
-- Üç kayıp sebebi ve ekranda yazılması; boşta kalan oyuncu ~25 sn'de yakıtsız kalır (kanıt: T2, T2b, T2c, W4, tarayıcı)
-- İleri simülasyonla oynayan bot 8 seed'in hepsinde işaret topluyor (4–15), 4'ünde 15'e ulaşıp kazanıyor (kanıt: T3)
-- Tek tuşla temiz yeniden başlatma (kanıt: T4, T5d, tarayıcı)
-- Canvas çizim, skor/yakıt/rekor göstergesi, tahmini yol, dokunmayla itki (kanıt: T5b, T5e, W3, headless Chromium ekran görüntüsü)
+- Üç kayıp sebebi ve ekranda yazılması; bir kez itip boşta kalan oyuncu ~100 sn'de yakıtsız kalır (kanıt: T2, T2b, T2c)
+- Başlamadan kaybedilmez, yakıt azalmaz (kanıt: T7); yarım saniyelik itki/fren 2 sn içinde öldürmez (kanıt: T8)
+- Öğretici ilk işaret tek kısa itkiyle alınır, itkisiz alınmaz (kanıt: T6; tarayıcıda 0,17 sn sağ dokunuşla alındı)
+- İleri simülasyonla oynayan bot 8 seed'de 6–15 işaret, 6/8 kazanç (kanıt: T3); 0,25 sn gecikmeli, 0,2 sn'lik itki dilimleriyle oynayan "insan benzeri" bot 4–15 işaret, 3/8 kazanç (eski ayarla 2–10, 0 kazanç)
+- Oyun sırasında ve sonunda R ile temiz yeniden başlatma (kanıt: T4, T5d, T5f, tarayıcı)
+- Canvas çizim, skor/yakıt/rekor göstergesi, tahmini yol, dokunmayla itki ve fren (kanıt: T5b, T5e, T5g)
+- Chromium'da 393x852 dokunmatik ve 1280x800'de konsol hatası 0; yazılar telefonda ≥12 CSS px
 
 ## NE EKSİK / İSKELE
 - İnsan oynanışına göre denge ayarlanmadı (itki, yakıt ve işaret yarıçapı bot simülasyonuyla seçildi)
-- Dokunma kontrolü kodda var, gerçek dokunmatik cihazda denenmedi; ayrı mobil buton görseli yok
+- Dokunma Playwright öykünmesiyle denendi, gerçek dokunmatik cihazda denenmedi
+- Acemi 0,8 sn basılı tutarsa ~3,4 sn sonra yine savrulur (eskiden 2 sn); yol kırmızıya döner ve uyarı çıkar, frenle kurtarılabilir
 - Tek çekim merkezi; ikinci gezegen, engel veya hareketli işaret yok
 - Ses ve parçacıklar duyulup görülerek denenmedi
 
 ## Doğrulama durumu
 - `node --check`: 6 JS dosyası, çıkış kodu 0
-- `node test.js`: T1, T2, T2b, T2c, T3, T4, T4b PASS (çıkış 0)
-- `node test-dom.js`: T5a–T5e PASS (çıkış 0)
-- Headless Chromium (Playwright) ile `index.html` ve `oyun-tek-dosya.html` `file://` üzerinden açıldı;
-  Boşluk itki verdi, ↓ basılı tutulunca "Yakıt bitti" ekranı çıktı, R yeniden başlattı; konsol hatası 0, dış istek 0.
-
-Oynanabilirliği tarayıcıda elle doğrulanmadı; headless mantık ve yükleme testleri geçti.
+- `node test.js`: 10/10 PASS (çıkış 0)
+- `node test-dom.js`: 7/7 PASS (çıkış 0)
+- Headless Chromium (Playwright) ile `oyun-tek-dosya.html` `file://` üzerinden 393x852 (dokunmatik) ve 1280x800'de açıldı;
+  dokunma ve klavyeyle betikli gerçek girdiyle oynandı, konsol hatası 0. Gerçek insanla zorluk ölçülmedi.
 
 ## Varlıklar ve telif
 Tüm görseller Canvas ile, sesler WebAudio ile kod içinde üretilmiştir. Dış varlık, dış font,

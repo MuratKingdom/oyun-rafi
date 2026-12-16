@@ -38,7 +38,7 @@ check('T1 600 adımda durum değişti', s1.x !== x0 && s1.y !== y0 && s1.fuel !=
 
 // T2 — kaybetmek mümkün: bir kez itip boşta kalan oyuncu yakıtı bitirir
 var s2 = L.createState(3);
-L.step(s2, { action: true }, DT); run(s2, {}, 60 * 60);
+L.step(s2, { action: true }, DT); run(s2, {}, 60 * 150);
 check('T2 boşta oyuncu kaybeder', s2.status === 'over' && !!s2.overReason, s2.status + ' "' + s2.overReason + '" t=' + s2.t.toFixed(1) + ' sn');
 // T2b — sürekli fren yıldıza düşürür; T2c — sürekli itki savurur
 var s2b = run(L.createState(3), { brake: true }, 60 * 30);
@@ -59,7 +59,21 @@ var c = L.createState(42);
 check('T4 aynı seed aynı başlangıç, status playing', JSON.stringify(b2) === JSON.stringify(c) && c.status === 'playing' && c.score === 0);
 
 // T4b — farklı seed farklı işaret
-check('T4b farklı seed farklı işaret yeri', JSON.stringify(L.createState(1).beacon) !== JSON.stringify(L.createState(2).beacon));
+function second(seed) { var q = L.createState(seed); q.x = q.beacon.x; q.y = q.beacon.y; L.step(q, {}, DT); return q; }
+var q1 = second(1), q2 = second(2);
+check('T4b ilk işaretten sonra farklı seed farklı işaret yeri', q1.score === 1 && JSON.stringify(q1.beacon) !== JSON.stringify(q2.beacon));
+
+// T6 — öğretici ilk işaret: tek kısa itkiyle (0,2 sn) ve bekleyerek alınır; hiç basmadan alınmaz
+var t6 = L.createState(9); run(t6, { action: true }, 12); run(t6, {}, 60 * 10);
+var t6b = L.createState(9); for (var q = 0; q < 600; q++) L.step(t6b, {}, DT);
+check('T6 ilk işaret tek kısa itkiyle alınır', t6.score >= 1 && t6b.score === 0, 'kısa itki skor=' + t6.score + ', itkisiz skor=' + t6b.score);
+// T7 — başlamadan (ilk itkiden önce) yakıt azalmaz, kaybedilmez
+var t7 = L.createState(4); run(t7, {}, 60 * 120);
+check('T7 başlamadan oyun kaybedilmez', t7.status === 'playing' && !t7.started && t7.fuel === L.C.FUEL0);
+// T8 — yarım saniyelik itki 2 sn içinde öldürmez (eskiden 0,8 sn basış 2 sn'de öldürüyordu)
+var t8 = L.createState(5); run(t8, { action: true }, 30); run(t8, {}, 120);
+var t8b = L.createState(5); run(t8b, { brake: true }, 30); run(t8b, {}, 120);
+check('T8 yarım sn itki/fren hemen öldürmez', t8.status === 'playing' && t8b.status === 'playing', t8.status + ' / ' + t8b.status);
 
 console.log(fails ? 'ÖZET: ' + fails + ' FAIL' : 'ÖZET: hepsi PASS');
 if (fails) process.exit(1);

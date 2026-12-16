@@ -7,8 +7,17 @@
     var input = { action: false, brake: false };
     var seed = 1 + Math.floor(Math.random() * 1e9);
     var state = L.createState(seed);
-    var view = { w: canvas.width, h: canvas.height, C: L.C, best: 0, muted: false, shake: 0, flash: 0, particles: [], trail: [], path: [] };
+    var view = { touch: false, w: canvas.width, h: canvas.height, C: L.C, best: 0, muted: false, shake: 0, flash: 0, particles: [], trail: [], path: [] };
     var overAt = 0, clock = 0;
+    try { view.touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); } catch (e) { view.touch = false; }
+    var help = document.getElementById('yardim');
+    function setHelp() {
+      if (help) help.textContent = view.touch
+        ? 'Sağ yarıya basılı tut: hızlan · sol yarıya: yavaşla · hızlanınca yörüngenin karşı tarafı yükselir'
+        : 'Boşluk/↑: hızlan · ↓/Shift: yavaşla (basılı tut) · R: yeniden · M: ses · hızlanınca yörüngenin karşı tarafı yükselir';
+    }
+    function setTouch(v) { if (v !== view.touch) { view.touch = v; setHelp(); } }
+    setHelp();
     try { view.best = parseInt(localStorage.getItem(KEY_BEST), 10) || 0; } catch (e) { view.best = 0; }
 
     var ac = null, burnOsc = null;
@@ -56,7 +65,8 @@
       audio();
       if (GAME_KEYS[e.key] || e.key === 'r' || e.key === 'R') { if (e.preventDefault) e.preventDefault(); }
       if (e.key === 'm' || e.key === 'M') { view.muted = !view.muted; return; }
-      if (e.key === 'r' || e.key === 'R' || e.code === 'KeyR') { if (state.status !== 'playing') restart(); return; }
+      if (GAME_KEYS[e.key]) setTouch(false);
+      if (e.key === 'r' || e.key === 'R' || e.code === 'KeyR') { restart(); return; } // oyun sırasında da
       if (state.status !== 'playing') { if (e.key === ' ' && !e.repeat) tryRestart(); return; }
       if (e.key === ' ' || e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') input.action = true;
       if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S' || e.key === 'Shift') input.brake = true;
@@ -69,6 +79,7 @@
     canvas.addEventListener('pointerdown', function (e) {
       audio();
       if (e.preventDefault) e.preventDefault();
+      if (e.pointerType === 'touch') setTouch(true); else if (e.pointerType === 'mouse') setTouch(false);
       if (tryRestart()) return;
       var r = canvas.getBoundingClientRect(), x = (e.clientX - r.left) / r.width;
       if (x >= 0.5) input.action = true; else input.brake = true;
@@ -76,6 +87,7 @@
     function release() { input.action = false; input.brake = false; }
     canvas.addEventListener('pointerup', release);
     canvas.addEventListener('pointerleave', release);
+    canvas.addEventListener('pointercancel', release);
 
     var acc = 0, last = null, frame = 0;
     function loop(ts) {
