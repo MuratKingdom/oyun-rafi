@@ -6,13 +6,13 @@
 <title>Tek Atış</title>
 <style>
   html, body { margin: 0; background: #020617; color: #cbd5e1; font-family: system-ui, sans-serif; text-align: center; }
-  canvas { display: block; margin: 8px auto 0; max-width: 100%; height: auto; touch-action: none; }
+  canvas { display: block; margin: 8px auto 0; max-width: 100%; max-height: calc(100vh - 60px); width: auto; height: auto; touch-action: none; }
   p { margin: 6px 0; font-size: 14px; }
 </style>
 </head>
 <body>
 <canvas id="game" width="900" height="400"></canvas>
-<p>Yukarı/Aşağı: açı · Sol/Sağ: güç · Boşluk: ateş · R: yeniden · M: ses</p>
+<p id="yardim">Yukarı/Aşağı: açı · Sol/Sağ: güç · Boşluk: ateş (ya da sürükle-bırak) · R: yeniden · M: ses · tek atış hakkın var</p>
 <script src="logic.js"></script>
 <script src="render.js"></script>
 <script src="main.js"></script>

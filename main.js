@@ -58,6 +58,7 @@ function bootstrap() {
     if (!m) return;
     if (e.preventDefault) e.preventDefault();
     audio();
+    setTouch(false);
     if (m === 'mute') { muted = !muted; return; }
     if (m === 'action' || m === 'restart') { if (!e.repeat) input[m] = true; return; }
     input[m] = true;
@@ -67,22 +68,53 @@ function bootstrap() {
     if (m && m !== 'action' && m !== 'restart' && m !== 'mute') input[m] = false;
   });
 
-  function aimFromPointer(e) {
-    var r = canvas.getBoundingClientRect();
-    var sx = 900 / (r.width || 900), sy = 400 / (r.height || 400);
-    var dx = (e.clientX - r.left) * sx - 60, dy = 332 - (e.clientY - r.top) * sy;
-    var ang = Math.atan2(dy, Math.max(dx, 1)) * 180 / Math.PI;
-    var pw = 250 + Math.min(1, Math.sqrt(dx * dx + dy * dy) / 400) * 400;
-    input.angle = Math.max(10, Math.min(80, ang));
-    input.power = pw;
+  // Dokunma/fare: parmağın konumu değil, SÜRÜKLEME vektörü nişan alır (yön = açı, uzunluk = güç).
+  // Eşikten kısa sürükleme ateş etmez; yanlışlıkla dokunuş tek hakkı yakmaz.
+  var touch = false, drag = null, msg = '', msgT = 0;
+  try { touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); } catch (e) { touch = false; }
+  var help = document.getElementById('yardim');
+  function setHelp() {
+    if (help) help.textContent = touch
+      ? 'Sürükle ve bırak: yön = açı, uzunluk = güç · kısa dokunuş ateş etmez · tek atış hakkın var'
+      : 'Yukarı/Aşağı: açı · Sol/Sağ: güç · Boşluk: ateş (ya da sürükle-bırak) · R: yeniden · M: ses · tek atış hakkın var';
   }
-  canvas.addEventListener('pointerdown', function (e) { audio(); dragging = true; aimFromPointer(e); });
-  canvas.addEventListener('pointermove', function (e) { if (dragging) aimFromPointer(e); });
-  canvas.addEventListener('pointerup', function () {
+  setHelp();
+  function setTouch(v) { if (v !== touch) { touch = v; setHelp(); } }
+  function dragAim(e) {
+    var r = L.aimFromDrag(e.clientX - drag.x, e.clientY - drag.y);
+    drag.ok = !!r;
+    if (r) { input.angle = r.angle; input.power = r.power; }
+  }
+  canvas.addEventListener('pointerdown', function (e) {
+    audio();
+    if (e.pointerType === 'touch') setTouch(true); else if (e.pointerType === 'mouse') setTouch(false);
+    dragging = true; drag = { x: e.clientX, y: e.clientY, ok: false };
+  });
+  canvas.addEventListener('pointermove', function (e) { if (dragging) dragAim(e); });
+  function endDrag(e) {
     if (!dragging) return;
     dragging = false;
-    input.action = true;
-  });
+    if (state.status !== 'playing') { input.action = true; return; }
+    if (e && typeof e.clientX === 'number') dragAim(e);
+    if (drag.ok) { input.action = true; return; } // açı/güç dragAim'den, bu karede ateşlenir
+    input.angle = null; input.power = null;
+    if (state.phase === 'aim') { msg = 'Sürükle ve bırak: kısa dokunuş ateş etmez'; msgT = 2; }
+  }
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', function () { dragging = false; input.angle = null; input.power = null; });
+
+  // Dikey telefonda canvas'ın altına bilgi paneli eklenir (yazılar oyun alanına binmesin).
+  var view = { best: 0, muted: false, touch: false, scale: 1, h: 400, msg: '', preview: null };
+  function layout() {
+    var w = window.innerWidth || 900, h = window.innerHeight || 400;
+    var want = (w < 700 && h > w) ? 680 : 400;
+    if (canvas.height !== want) canvas.height = want;
+    var cw = canvas.clientWidth || (canvas.getBoundingClientRect && canvas.getBoundingClientRect().width) || 900;
+    view.scale = cw / 900;
+    view.h = canvas.height;
+  }
+  layout();
+  window.addEventListener('resize', layout);
 
   function frame(t) {
     if (last === null) last = t;
@@ -105,7 +137,12 @@ function bootstrap() {
       acc -= DT; n++;
     }
     if (n === 5) acc = 0;
-    R.draw(ctx, state, { best: best, muted: muted });
+    if (msgT > 0) { msgT -= n * DT; if (msgT <= 0) msg = ''; }
+    if (state.phase !== 'aim') msg = '';
+    layout();
+    view.best = best; view.muted = muted; view.touch = touch; view.msg = msg;
+    view.preview = L.preview(state);
+    R.draw(ctx, state, view);
     window.requestAnimationFrame(frame);
   }
   window.requestAnimationFrame(frame);

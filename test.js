@@ -69,5 +69,18 @@ check('T3 doğru oynanışla 10 hedef vurulur', allOk, info.join('; '));
 var x = L.createState(5), y = L.createState(5);
 check('T4 createState deterministik ve playing', JSON.stringify(x) === JSON.stringify(y) && x.status === 'playing');
 
+// T6: önizleme ilk seviyelerde uzun (öğretici), sonra kısa; fizikle aynı yerçekimi
+var p1 = L.createState(5), p3 = L.createState(5); p3.level = 3;
+var n1 = L.preview(p1).length, n3 = L.preview(p3).length;
+check('T6 önizleme ilk 2 seviyede uzun, sonra kısa', n1 >= 15 && n3 >= 5 && n3 < n1, 'seviye1=' + n1 + ' nokta, seviye3=' + n3);
+var f6 = L.createState(5), pv = L.preview(f6), last = pv[pv.length - 1], tl = pv.length * L.C.PREVIEW_DT;
+L.step(f6, inp({ action: true }), DT);
+for (var q6 = 0; q6 < Math.round(tl / DT) - 1; q6++) L.step(f6, NOIN, DT);
+check('T6b önizleme gerçek uçuşla örtüşür (rüzgârsız)', Math.abs(f6.ball.x - last[0]) < 8 && Math.abs(f6.ball.y - last[1]) < 8, 'top ' + f6.ball.x.toFixed(0) + ',' + f6.ball.y.toFixed(0) + ' önizleme ' + last[0].toFixed(0) + ',' + last[1].toFixed(0));
+// T7: sürükleme eşiği ve göreli nişan
+check('T7 kısa sürükleme nişan vermez (ateş yok)', L.aimFromDrag(5, -5) === null && L.aimFromDrag(L.C.DRAG_MIN - 1, 0) === null);
+var d7 = L.aimFromDrag(100, -100), d7f = L.aimFromDrag(400, -400);
+check('T7b sürükleme yönü açı, uzunluğu güç', Math.abs(d7.angle - 45) < 0.01 && d7.power > L.C.PW_MIN && d7.power < L.C.PW_MAX && d7f.power === L.C.PW_MAX, 'açı=' + d7.angle.toFixed(1) + ' güç=' + d7.power.toFixed(0));
+
 console.log(fails ? 'ÖZET: ' + fails + ' FAIL' : 'ÖZET: hepsi PASS');
 if (fails) process.exit(1);
