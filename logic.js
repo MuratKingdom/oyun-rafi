@@ -4,7 +4,11 @@ var C = {
   W: 900, H: 400, CX: 60, MUZZLE_Y: 8, G: 400, R: 6,
   ANG_MIN: 10, ANG_MAX: 80, ANG_RATE: 35,
   PW_MIN: 250, PW_MAX: 650, PW_RATE: 160,
-  LEVELS: 10, NEXT_DELAY: 0.8, WALL_W: 16
+  LEVELS: 10, NEXT_DELAY: 0.8, WALL_W: 16,
+  // Yörünge önizlemesi (rüzgârsız): ilk seviyelerde öğretici olsun diye uzun, sonra kısa.
+  PREVIEW_EARLY: 1.0, PREVIEW_LATE: 0.35, PREVIEW_EARLY_LEVELS: 2, PREVIEW_DT: 0.05,
+  // Dokunma/fare: bu kadar CSS px sürüklemeden ateş edilmez; DRAG_FULL px'de güç tam olur.
+  DRAG_MIN: 24, DRAG_FULL: 200
 };
 
 function rand(s) {
@@ -87,6 +91,30 @@ function flight(s, dt) {
   }
 }
 
+// Rüzgârsız, duvarsız önizleme noktaları: [[x, y], ...] (y yerden yukarı).
+function previewTime(s) { return s.level <= C.PREVIEW_EARLY_LEVELS ? C.PREVIEW_EARLY : C.PREVIEW_LATE; }
+function preview(s) {
+  var a = s.angle * Math.PI / 180, pts = [], T = previewTime(s);
+  for (var k = 1; k * C.PREVIEW_DT <= T + 1e-9; k++) {
+    var tt = k * C.PREVIEW_DT;
+    var y = C.MUZZLE_Y + s.power * Math.sin(a) * tt - C.G / 2 * tt * tt;
+    if (y < 0) break;
+    pts.push([C.CX + s.power * Math.cos(a) * tt, y]);
+  }
+  return pts;
+}
+
+// Sürükleme vektöründen (CSS px; dy aşağı pozitif) açı ve güç. Eşik altındaysa null.
+function aimFromDrag(dx, dy) {
+  var len = Math.sqrt(dx * dx + dy * dy);
+  if (len < C.DRAG_MIN) return null;
+  var ang = Math.atan2(-dy, Math.max(dx, 0.001)) * 180 / Math.PI;
+  return {
+    angle: clamp(ang, C.ANG_MIN, C.ANG_MAX),
+    power: C.PW_MIN + Math.min(1, len / C.DRAG_FULL) * (C.PW_MAX - C.PW_MIN)
+  };
+}
+
 function step(s, input, dt) {
   if (s.status !== 'playing') { s.overTime += dt; return; }
   s.time += dt;
@@ -114,5 +142,6 @@ function step(s, input, dt) {
   }
 }
 
-if (typeof module !== 'undefined') module.exports = { createState: createState, step: step, C: C };
-if (typeof window !== 'undefined') window.GameLogic = { createState: createState, step: step, C: C };
+var api = { createState: createState, step: step, preview: preview, aimFromDrag: aimFromDrag, C: C };
+if (typeof module !== 'undefined') module.exports = api;
+if (typeof window !== 'undefined') window.GameLogic = api;

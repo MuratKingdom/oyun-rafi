@@ -12,8 +12,8 @@ var ctx = new Proxy({}, {
   },
   set: function (t, p, v) { t[p] = v; return true; }
 });
-var listeners = {}, rafQueue = [], store = {};
-var canvas = { width: 900, height: 400, getContext: function () { return ctx; }, addEventListener: function () {}, getBoundingClientRect: function () { return { left: 0, top: 0, width: 900, height: 400 }; } };
+var listeners = {}, rafQueue = [], store = {}, cl = {};
+var canvas = { width: 900, height: 400, getContext: function () { return ctx; }, addEventListener: function (n, f) { cl[n] = f; }, getBoundingClientRect: function () { return { left: 0, top: 0, width: 900, height: 400 }; } };
 global.document = { readyState: 'loading', getElementById: function () { return canvas; }, addEventListener: function () {} };
 global.localStorage = { getItem: function (k) { return store[k] === undefined ? null : store[k]; }, setItem: function (k, v) { store[k] = String(v); } };
 global.AudioContext = function () {
@@ -53,6 +53,17 @@ key('keydown', 'ArrowUp');
 frames(30);
 key('keyup', 'ArrowUp');
 check('T5c girdi bağlı', game.getState().angle !== a0, a0 + '->' + game.getState().angle.toFixed(1));
+// T5e: tek dokunuş ateş etmez, sürükle-bırak eder
+var s5 = game.getState();
+cl.pointerdown({ clientX: 400, clientY: 300, pointerType: 'touch' });
+cl.pointerup({ clientX: 402, clientY: 299, pointerType: 'touch' });
+frames(5);
+check('T5e kısa dokunuş ateş etmez', game.getState() === s5 && s5.phase === 'aim' && s5.status === 'playing', 'phase=' + s5.phase);
+cl.pointerdown({ clientX: 100, clientY: 300, pointerType: 'touch' });
+cl.pointermove({ clientX: 180, clientY: 220, pointerType: 'touch' });
+cl.pointerup({ clientX: 200, clientY: 200, pointerType: 'touch' });
+frames(2);
+check('T5f sürükle-bırak ateşler (yön=açı)', s5.phase !== 'aim' && Math.abs(s5.angle - 45) < 1, 'phase=' + s5.phase + ' açı=' + s5.angle.toFixed(1));
 var st = game.getState();
 st.status = 'over'; st.overReason = 'test'; st.overTime = 0;
 key('keydown', 'r');
