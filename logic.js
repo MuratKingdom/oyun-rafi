@@ -1,7 +1,9 @@
 'use strict';
 (function () {
   var C = {
-    DAY: 20, NIGHT: 12, TRAVEL: 1.0, WOOD_RATE: 2.2, FOOD_RATE: 1.6,
+    // Gündüz/gece kısaltıldı (20/12 → 12/6): bekleme azalsın, karar sıklaşsın.
+    // Toplama hızları buna göre artırıldı; düşünerek oynayan kazanır, dağınık oynayan kaybedebilir.
+    DAY: 12, NIGHT: 6, TRAVEL: 1.0, WOOD_RATE: 2.8, FOOD_RATE: 2.0,
     CAP: 30, WIN: 8, START_WOOD: 12, START_FOOD: 8
   };
 
@@ -27,7 +29,7 @@
 
   function createState(seed) {
     var s = {
-      seed: seed, rng: seed | 0, status: 'playing', overReason: '',
+      seed: seed, rng: seed | 0, status: 'ready', overReason: '',
       score: 0, night: 1, phase: 'day', t: 0,
       wood: C.START_WOOD, food: C.START_FOOD,
       target: 'wood', at: 'wood', travel: 0, pulse: 0,
@@ -43,7 +45,21 @@
     emit(s, 'over');
   }
 
+  // Hazır ekranından oyuna geçer; gün ancak bundan sonra akar.
+  function start(s) {
+    if (s.status === 'ready') s.status = 'playing';
+    return s;
+  }
+
   function step(s, input, dt) {
+    if (s.status === 'ready') {
+      // İlk girdi oyunu başlatır. Yön seçildiyse uygulanır; Boşluk yalnızca başlatır.
+      if (input.choice === 'wood' || input.choice === 'food' || input.action) {
+        start(s);
+        if ((input.choice === 'wood' || input.choice === 'food') && input.choice !== s.target) { s.target = input.choice; emit(s, 'switch'); }
+      }
+      return s;
+    }
     if (s.status !== 'playing') return s;
     var want = s.target;
     if (input.choice === 'wood' || input.choice === 'food') want = input.choice;
@@ -66,10 +82,13 @@
       s.t += dt;
       if (s.t >= C.DAY) { s.phase = 'night'; s.t = 0; s.travel = 0; emit(s, 'dusk'); }
     } else {
-      s.wood -= nightWood(s.night, s.severity) / C.NIGHT * dt;
+      // Gece tam C.NIGHT sn yakar: kayan nokta yüzünden fazladan bir adım yakmasın,
+      // yoksa ihtiyaç kadar odunu olan oyuncu haksız yere kaybeder.
+      var burn = Math.max(0, Math.min(dt, C.NIGHT - s.t));
+      s.wood -= nightWood(s.night, s.severity) / C.NIGHT * burn;
       if (s.wood < -1e-9) { s.wood = 0; lose(s, 'Ateş söndü: odun bitti'); return s; }
       s.t += dt;
-      if (s.t >= C.NIGHT) {
+      if (s.t >= C.NIGHT - 1e-9) {
         var need = nightFood(s.night);
         if (s.food + 1e-9 < need) { s.food = 0; lose(s, 'Yiyecek yetmedi: sabah aç kalındı'); return s; }
         s.food -= need;
@@ -83,7 +102,7 @@
     return s;
   }
 
-  var api = { createState: createState, step: step, C: C, nightWood: nightWood, nightFood: nightFood };
+  var api = { createState: createState, step: step, start: start, C: C, nightWood: nightWood, nightFood: nightFood };
   if (typeof module !== 'undefined') module.exports = api;
   if (typeof window !== 'undefined') window.GameLogic = api;
 })();

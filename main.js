@@ -7,6 +7,15 @@ function bootstrap() {
   var state = Logic.createState(newSeed());
   var input = { choice: null, action: false };
   var best = 0, muted = false, audio = null, overAt = 0;
+  // Dokunmatik cihazda ekrandaki yardım dokunuşa göre yazılır.
+  var touch = false;
+  try { touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); } catch (e) { touch = false; }
+  function touchHelp() {
+    var el = document.getElementById('yardim');
+    if (touch && el && el !== canvas) el.textContent = 'Ekranın sol yarısına dokun: odun · sağ yarısına dokun: yiyecek. Bitince dokun: yeniden başla.';
+  }
+  touchHelp();
+  function ended() { return state.status === 'over' || state.status === 'won'; }
   try { best = parseInt(localStorage.getItem('nobetocagi-best'), 10) || 0; } catch (e) { best = 0; }
 
   function newSeed() { return (Math.floor(Math.random() * 1e9)) | 0; }
@@ -24,13 +33,14 @@ function bootstrap() {
     } catch (e) { audio = null; }
   }
 
-  function restart() { state = Logic.createState(newSeed()); overAt = 0; }
+  // Yeniden başlatmayı oyuncu seçti: hazır ekranı atlanır.
+  function restart() { state = Logic.start(Logic.createState(newSeed())); overAt = 0; }
 
   function onKey(e) {
     var k = e.key;
     if (k === ' ' || k === 'ArrowLeft' || k === 'ArrowRight' || k === 'Enter') e.preventDefault();
     if (k === 'm' || k === 'M') { muted = !muted; return; }
-    if (state.status !== 'playing') {
+    if (ended()) {
       if (k === 'r' || k === 'R' || ((k === ' ' || k === 'Enter') && Date.now() - overAt > 300)) restart();
       return;
     }
@@ -42,11 +52,12 @@ function bootstrap() {
   }
   window.addEventListener('keydown', onKey);
 
-  canvas.addEventListener('pointerdown', function (e) {
-    if (state.status !== 'playing') { if (Date.now() - overAt > 300) restart(); return; }
+  // Telefonda canvas ekranın yalnızca bir şeridi: sayfanın her yerinde sol/sağ yarı sayılır.
+  document.addEventListener('pointerdown', function (e) {
+    if (e && e.pointerType === 'touch' && !touch) { touch = true; touchHelp(); }
+    if (ended()) { if (Date.now() - overAt > 300) restart(); return; }
     var r = canvas.getBoundingClientRect();
-    var x = e.clientX - r.left;
-    input.choice = x < r.width / 2 ? 'wood' : 'food';
+    input.choice = e.clientX < r.left + r.width / 2 ? 'wood' : 'food';
     tone(300, 0.04);
   });
 
@@ -81,7 +92,7 @@ function bootstrap() {
     if (n === 5) acc = 0;
     var ev = state.events.splice(0);
     for (var i = 0; i < ev.length; i++) sound(ev[i]);
-    Render.draw(ctx, state, { logic: Logic, best: best, muted: muted });
+    Render.draw(ctx, state, { logic: Logic, best: best, muted: muted, touch: touch });
     window.requestAnimationFrame(frame);
   }
   window.requestAnimationFrame(frame);
