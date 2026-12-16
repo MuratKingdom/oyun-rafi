@@ -5,15 +5,16 @@ var VIEW_H = 270;
 var WALL_T = 10;
 var BALL_R = 8;
 var BALL_X = 90;
-var GRAVITY = 950;
-var MAX_FALL_SPEED = 420;
+var GRAVITY = 600;
+var MAX_FALL_SPEED = 300;
 var BASE_SPEED = 130;
 var MAX_SPEED = 300;
 var OBSTACLE_W = 22;
-var MIN_GAP = 72;
-var MAX_GAP = 150;
-var MIN_SPACING = 150;
-var MAX_SPACING = 260;
+var MIN_GAP = 95;
+var MAX_GAP = 160;
+var MIN_SPACING = 200;
+var MAX_SPACING = 300;
+var FIRST_OBSTACLE_X = 400; // ilk engel ~2,7 sn sonra: yeni oyuncu once yercekimini denesin
 
 function nextRandom(state) {
   state.rngState = (state.rngState + 0x6D2B79F5) >>> 0;
@@ -53,16 +54,17 @@ function spawnObstacle(state) {
 
 function createState(seed) {
   var state = {
-    status: 'playing',
+    status: 'ready',
     overReason: '',
     rngState: (seed >>> 0) || 1,
     worldX: 0,
     y: VIEW_H / 2,
     vy: 0,
     gravityDir: 1,
+    onWall: false,
     prevActionHeld: false,
     obstacles: [],
-    nextObstacleWorldX: 220,
+    nextObstacleWorldX: FIRST_OBSTACLE_X,
     score: 0,
     best: 0
   };
@@ -73,16 +75,24 @@ function createState(seed) {
 }
 
 function step(state, input, dt) {
-  if (state.status !== 'playing') {
+  if (state.status === 'over') {
     if (input && input.restart) {
       var seed = (state.rngState + 12345) >>> 0;
+      var best = state.best;
       var fresh = createState(seed);
       for (var k in fresh) { state[k] = fresh[k]; }
+      state.best = best;
     }
     return state;
   }
 
   var actionHeld = !!(input && input.action);
+  // Baslangic ekrani: ilk dokunus / tus yalnizca oyunu baslatir, yercekimini cevirmez.
+  if (state.status === 'ready') {
+    if (actionHeld && !state.prevActionHeld) state.status = 'playing';
+    state.prevActionHeld = actionHeld;
+    return state;
+  }
   if (actionHeld && !state.prevActionHeld) {
     state.gravityDir = -state.gravityDir;
   }
@@ -97,14 +107,16 @@ function step(state, input, dt) {
   state.worldX += speed * dt;
   state.score = Math.floor(state.worldX / 10);
 
+  // Tavan ve taban guvenli: kure oraya oturur ve kayar. Yalnizca engeller oldurur.
+  state.onWall = false;
   if (state.y - BALL_R <= WALL_T) {
     state.y = WALL_T + BALL_R;
-    state.status = 'over';
-    state.overReason = 'Tünelin tavanına çarptın';
+    if (state.vy < 0) state.vy = 0;
+    state.onWall = true;
   } else if (state.y + BALL_R >= VIEW_H - WALL_T) {
     state.y = VIEW_H - WALL_T - BALL_R;
-    state.status = 'over';
-    state.overReason = 'Tünelin tabanına çarptın';
+    if (state.vy > 0) state.vy = 0;
+    state.onWall = true;
   }
 
   if (state.status === 'playing') {
@@ -138,7 +150,7 @@ function step(state, input, dt) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { createState: createState, step: step };
+  module.exports = { createState: createState, step: step, VIEW_W: VIEW_W, VIEW_H: VIEW_H, GRAVITY: GRAVITY };
 }
 if (typeof window !== 'undefined') {
   window.GameLogic = { createState: createState, step: step };

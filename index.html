@@ -26,11 +26,14 @@
     background: #0b1220;
     border: 2px solid #223;
     max-width: 96vw;
+    max-height: 86vh;
     height: auto;
     touch-action: manipulation;
   }
   #hint {
-    font-size: 12px;
+    font-size: 14px;
+    text-align: center;
+    padding: 0 8px;
     color: #7c8aa5;
   }
 </style>
@@ -38,7 +41,7 @@
 <body>
 <div id="wrap">
   <canvas id="game" width="960" height="540"></canvas>
-  <div id="hint">Boşluk / dokunuş: yerçekimini ters çevir · R: yeniden başla · M: sesi kapat</div>
+  <div id="hint">Boşluk / ↑ / tık: yerçekimini ters çevir · R: yeniden başla · M: ses</div>
 </div>
 <script src="logic.js"></script>
 <script src="render.js"></script>
