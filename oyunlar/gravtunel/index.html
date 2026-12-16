@@ -26,11 +26,14 @@
     background: #0b1220;
     border: 2px solid #223;
     max-width: 96vw;
+    max-height: 86vh;
     height: auto;
     touch-action: manipulation;
   }
   #hint {
-    font-size: 12px;
+    font-size: 14px;
+    text-align: center;
+    padding: 0 8px;
     color: #7c8aa5;
   }
 </style>
@@ -38,7 +41,7 @@
 <body>
 <div id="wrap">
   <canvas id="game" width="960" height="540"></canvas>
-  <div id="hint">Boşluk / dokunuş: yerçekimini ters çevir · R: yeniden başla · M: sesi kapat</div>
+  <div id="hint">Boşluk / ↑ / tık: yerçekimini ters çevir · R: yeniden başla · M: ses</div>
 </div>
 <script>
 // Yercekimi Tuneli - saf oyun mantigi (DOM yok, canvas yok, window yok)
@@ -48,15 +51,16 @@ var VIEW_H = 270;
 var WALL_T = 10;
 var BALL_R = 8;
 var BALL_X = 90;
-var GRAVITY = 950;
-var MAX_FALL_SPEED = 420;
+var GRAVITY = 600;
+var MAX_FALL_SPEED = 300;
 var BASE_SPEED = 130;
 var MAX_SPEED = 300;
 var OBSTACLE_W = 22;
-var MIN_GAP = 72;
-var MAX_GAP = 150;
-var MIN_SPACING = 150;
-var MAX_SPACING = 260;
+var MIN_GAP = 95;
+var MAX_GAP = 160;
+var MIN_SPACING = 200;
+var MAX_SPACING = 300;
+var FIRST_OBSTACLE_X = 400; // ilk engel ~2,7 sn sonra: yeni oyuncu once yercekimini denesin
 
 function nextRandom(state) {
   state.rngState = (state.rngState + 0x6D2B79F5) >>> 0;
@@ -96,16 +100,17 @@ function spawnObstacle(state) {
 
 function createState(seed) {
   var state = {
-    status: 'playing',
+    status: 'ready',
     overReason: '',
     rngState: (seed >>> 0) || 1,
     worldX: 0,
     y: VIEW_H / 2,
     vy: 0,
     gravityDir: 1,
+    onWall: false,
     prevActionHeld: false,
     obstacles: [],
-    nextObstacleWorldX: 220,
+    nextObstacleWorldX: FIRST_OBSTACLE_X,
     score: 0,
     best: 0
   };
@@ -116,16 +121,24 @@ function createState(seed) {
 }
 
 function step(state, input, dt) {
-  if (state.status !== 'playing') {
+  if (state.status === 'over') {
     if (input && input.restart) {
       var seed = (state.rngState + 12345) >>> 0;
+      var best = state.best;
       var fresh = createState(seed);
       for (var k in fresh) { state[k] = fresh[k]; }
+      state.best = best;
     }
     return state;
   }
 
   var actionHeld = !!(input && input.action);
+  // Baslangic ekrani: ilk dokunus / tus yalnizca oyunu baslatir, yercekimini cevirmez.
+  if (state.status === 'ready') {
+    if (actionHeld && !state.prevActionHeld) state.status = 'playing';
+    state.prevActionHeld = actionHeld;
+    return state;
+  }
   if (actionHeld && !state.prevActionHeld) {
     state.gravityDir = -state.gravityDir;
   }
@@ -140,14 +153,16 @@ function step(state, input, dt) {
   state.worldX += speed * dt;
   state.score = Math.floor(state.worldX / 10);
 
+  // Tavan ve taban guvenli: kure oraya oturur ve kayar. Yalnizca engeller oldurur.
+  state.onWall = false;
   if (state.y - BALL_R <= WALL_T) {
     state.y = WALL_T + BALL_R;
-    state.status = 'over';
-    state.overReason = 'Tünelin tavanına çarptın';
+    if (state.vy < 0) state.vy = 0;
+    state.onWall = true;
   } else if (state.y + BALL_R >= VIEW_H - WALL_T) {
     state.y = VIEW_H - WALL_T - BALL_R;
-    state.status = 'over';
-    state.overReason = 'Tünelin tabanına çarptın';
+    if (state.vy > 0) state.vy = 0;
+    state.onWall = true;
   }
 
   if (state.status === 'playing') {
@@ -181,7 +196,7 @@ function step(state, input, dt) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { createState: createState, step: step };
+  module.exports = { createState: createState, step: step, VIEW_W: VIEW_W, VIEW_H: VIEW_H, GRAVITY: GRAVITY };
 }
 if (typeof window !== 'undefined') {
   window.GameLogic = { createState: createState, step: step };
@@ -199,17 +214,28 @@ if (typeof window !== 'undefined') {
   var BALL_X = 90;
   var OBSTACLE_W = 22;
 
-  function draw(ctx, state, view) {
-    var scale = view && view.scale ? view.scale : 1;
-    ctx.save();
-    ctx.scale(scale, scale);
+  function wrap(ctx, text, x, y, maxW, lh) {
+    var words = text.split(' '), line = '', n = 0, i, t;
+    for (i = 0; i < words.length; i++) {
+      t = line ? line + ' ' + words[i] : words[i];
+      if (line && ctx.measureText(t).width > maxW) { ctx.fillText(line, x, y + n * lh); n++; line = words[i]; } else line = t;
+    }
+    if (line) { ctx.fillText(line, x, y + n * lh); n++; }
+    return n;
+  }
 
+  // Dunya: tunel soldan saga akar (x ileri, y asagi). Dikey telefonda ayni dunya 90 derece dondurulur:
+  // kure yukari ilerler, yercekimi sola / saga ceker.
+  function drawWorld(ctx, state) {
     ctx.fillStyle = '#0b1220';
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
 
     ctx.fillStyle = state.gravityDir > 0 ? '#1a2b4a' : '#3a1a2b';
     ctx.fillRect(0, 0, VIEW_W, WALL_T);
     ctx.fillRect(0, VIEW_H - WALL_T, VIEW_W, WALL_T);
+    // yercekiminin cektigi duvar parlak: kure oraya duser
+    ctx.fillStyle = state.gravityDir > 0 ? '#4fc3f7' : '#f76d8e';
+    ctx.fillRect(0, state.gravityDir > 0 ? VIEW_H - 3 : 0, VIEW_W, 3);
 
     ctx.fillStyle = '#f0a500';
     for (var i = 0; i < state.obstacles.length; i++) {
@@ -222,38 +248,83 @@ if (typeof window !== 'undefined') {
       ctx.fillRect(sx - OBSTACLE_W / 2, bottom, OBSTACLE_W, VIEW_H - WALL_T - bottom);
     }
 
+    var col = state.gravityDir > 0 ? '#4fc3f7' : '#f76d8e';
     ctx.beginPath();
-    ctx.fillStyle = state.gravityDir > 0 ? '#4fc3f7' : '#f76d8e';
+    ctx.fillStyle = col;
     ctx.arc(BALL_X, state.y, BALL_R, 0, Math.PI * 2);
     ctx.fill();
+    // yercekimi yonu oku
+    var g = state.gravityDir, ay = state.y + g * (BALL_R + 5);
+    ctx.beginPath();
+    ctx.moveTo(BALL_X - 5, ay);
+    ctx.lineTo(BALL_X + 5, ay);
+    ctx.lineTo(BALL_X, ay + g * 7);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function draw(ctx, state, view) {
+    view = view || {};
+    var scale = view.scale ? view.scale : 1;
+    var portrait = !!view.portrait, touch = !!view.touch;
+    var SW = portrait ? VIEW_H : VIEW_W, SH = portrait ? VIEW_W : VIEW_H;
+    ctx.save();
+    ctx.scale(scale, scale);
+
+    ctx.save();
+    if (portrait) { ctx.translate(0, VIEW_W); ctx.rotate(-Math.PI / 2); }
+    drawWorld(ctx, state);
+    ctx.restore();
 
     ctx.fillStyle = '#e8ecf1';
     ctx.font = '14px system-ui, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText('Mesafe: ' + state.score, 10, 24);
+    ctx.fillText('Mesafe: ' + state.score, portrait ? 16 : 10, portrait ? 22 : 26);
     ctx.textAlign = 'right';
-    ctx.fillText('Rekor: ' + state.best, VIEW_W - 10, 24);
+    ctx.fillText('Rekor: ' + state.best, SW - (portrait ? 16 : 10), portrait ? 22 : 26);
 
-    if (state.status === 'playing' && state.score < 3) {
+    var flipText = touch ? 'Dokun: yerçekimini ters çevir' : 'Boşluk / ↑: yerçekimini ters çevir';
+    if (state.status === 'playing' && state.score < 40) {
       ctx.textAlign = 'center';
-      ctx.font = '13px system-ui, sans-serif';
-      ctx.fillStyle = '#9fb0c9';
-      ctx.fillText('Tuşa bas / dokun: yerçekimini ters çevir', VIEW_W / 2, VIEW_H - 20);
+      ctx.font = '12px system-ui, sans-serif';
+      ctx.fillStyle = '#c8d3e6';
+      ctx.fillText(flipText, SW / 2, portrait ? SH - 18 : SH - 18);
+    }
+
+    if (state.status === 'ready') {
+      ctx.fillStyle = 'rgba(0,0,0,0.72)';
+      ctx.fillRect(0, 0, SW, SH);
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      var y = portrait ? 120 : 62, lh = portrait ? 19 : 18, mw = SW - 36;
+      ctx.font = 'bold 22px system-ui, sans-serif';
+      ctx.fillText('Yerçekimi Tüneli', SW / 2, y);
+      y += portrait ? 38 : 30;
+      ctx.font = '14px system-ui, sans-serif';
+      var lines = [
+        flipText + '.',
+        'Kenar duvarlara değmek serbest: küre orada kayar.',
+        'Turuncu engellere çarpma, aradaki boşluktan geç.'
+      ];
+      for (var k = 0; k < lines.length; k++) y += lh * wrap(ctx, lines[k], SW / 2, y, mw, lh) + (portrait ? 8 : 4);
+      ctx.font = 'bold 16px system-ui, sans-serif';
+      ctx.fillStyle = '#ffd24a';
+      ctx.fillText(touch ? 'Başlamak için dokun' : 'Başlamak için Boşluk / tık', SW / 2, y + (portrait ? 30 : 14));
     }
 
     if (state.status === 'over') {
-      ctx.fillStyle = 'rgba(0,0,0,0.55)';
-      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.fillRect(0, 0, SW, SH);
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
       ctx.font = 'bold 20px system-ui, sans-serif';
-      ctx.fillText('Kaybettin', VIEW_W / 2, VIEW_H / 2 - 26);
+      ctx.fillText('Kaybettin', SW / 2, SH / 2 - 26);
       ctx.font = '14px system-ui, sans-serif';
-      ctx.fillText(state.overReason, VIEW_W / 2, VIEW_H / 2 - 4);
-      ctx.fillText('Mesafe: ' + state.score + '  Rekor: ' + state.best, VIEW_W / 2, VIEW_H / 2 + 18);
+      ctx.fillText(state.overReason, SW / 2, SH / 2 - 4);
+      ctx.fillText('Mesafe: ' + state.score + '  Rekor: ' + state.best, SW / 2, SH / 2 + 18);
       ctx.font = '13px system-ui, sans-serif';
-      ctx.fillStyle = '#9fb0c9';
-      ctx.fillText('Yeniden başlamak için R veya tıkla', VIEW_W / 2, VIEW_H / 2 + 42);
+      ctx.fillStyle = '#c8d3e6';
+      ctx.fillText(touch ? 'Yeniden başlamak için dokun' : 'Yeniden başlamak için R / Boşluk / tık', SW / 2, SH / 2 + 42);
     }
 
     ctx.restore();
@@ -281,6 +352,18 @@ if (typeof window !== 'undefined') {
   function bootstrap() {
     var canvas = document.getElementById('game');
     var ctx = canvas.getContext('2d');
+
+    // Dikey telefonda tunel dikey cizilir (canvas 540x960): oyun alani ekranin cogunu kullanir.
+    var portrait = typeof window.innerWidth === 'number' && window.innerWidth < 700 && window.innerHeight > window.innerWidth;
+    if (portrait) { canvas.width = VIEW_H * 2; canvas.height = VIEW_W * 2; }
+    var touch = false;
+    try { touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); } catch (e) { touch = false; }
+    var hintEl = document.getElementById('hint');
+    function setHint() {
+      if (!hintEl) return;
+      hintEl.textContent = touch ? 'Dokun: yerçekimini ters çevir · engellere çarpma' : 'Boşluk / ↑ / tık: yerçekimini ters çevir · R: yeniden başla · M: ses';
+    }
+    setHint();
 
     var GameLogic = window.GameLogic;
     var GameRender = window.GameRender;
@@ -353,8 +436,10 @@ if (typeof window !== 'undefined') {
     }
 
     window.addEventListener('keydown', function (e) {
+      if (touch) { touch = false; setHint(); }
       if (e.code === 'Space' || e.code === 'ArrowUp') {
         e.preventDefault();
+        if (state.status === 'over') { if (!e.repeat) triggerRestart(); return; }
         triggerFlip();
       } else if (e.key === 'r' || e.key === 'R' || e.code === 'KeyR') {
         triggerRestart();
@@ -368,7 +453,8 @@ if (typeof window !== 'undefined') {
       }
     });
 
-    canvas.addEventListener('pointerdown', function () {
+    canvas.addEventListener('pointerdown', function (e) {
+      if (e && e.pointerType) { var t = e.pointerType === 'touch' || e.pointerType === 'pen'; if (t !== touch) { touch = t; setHint(); } }
       if (state.status === 'over') {
         triggerRestart();
       } else {
@@ -404,7 +490,7 @@ if (typeof window !== 'undefined') {
         wasOver = false;
       }
 
-      GameRender.draw(ctx, state, { scale: canvas.width / VIEW_W });
+      GameRender.draw(ctx, state, { scale: canvas.width / (portrait ? VIEW_H : VIEW_W), portrait: portrait, touch: touch });
     }
 
     requestAnimationFrame(frame);

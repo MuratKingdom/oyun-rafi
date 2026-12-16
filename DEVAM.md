@@ -44,8 +44,10 @@ içindir. Önce bunu, sonra `README.md`'yi oku.
   Motor (Web) ve proje bilgisi henüz girilmedi: `/project-settings` ile girilebilir.
 - 16 Aralık: KES kararıyla `ambarhesabi`, `kayartas`, `sonkuyu` ve `tohumpayi` `tools/raf-arsiv.txt` dosyasına alındı.
   Dalları duruyor; `raf-tazelik.sh` bu oyunları atlıyor, rafta bulursa hata veriyor.
-  RAFA KOY kararıyla `yigindenge`, `kancatirmanis` ve `ruzgar-kati` rafa eklendi. Kalan 13 oyun için düzeltme
-  PR'ları açılıyor; her biri birleşince rafa ayrı bir PR'la eklenecek.
+  RAFA KOY kararıyla `yigindenge`, `kancatirmanis` ve `ruzgar-kati` rafa eklendi. Kalan 13 oyunun denetim
+  düzeltmeleri (#58–#70) `oyun/<ad>` dallarına birleşti, aynı gün rafa kondu (gravtunel güncellendi).
+  Raf: 17 oyun, `raf-tazelik.sh` "Raf taze." Ortak düzeltmeler: başlangıç ekranı, cihaza göre yardım,
+  asıl kural ekranda, telefonda okunur yazı. Denge botlarla ayarlandı; insan oynanışıyla denenmedi.
 
 
 ## Raf denetimi (16 Aralık 2026)
