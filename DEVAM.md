@@ -1,6 +1,6 @@
 # Oyun Rafı — devam notu (handoff)
 
-Hazırlanma: 3 Ekim 2026 · son güncelleme: 6 Ekim 2026. Bu dosya rafla ilgili işi yeni bir sohbet/oturumda kaldığı yerden sürdürmek
+Hazırlanma: 3 Ekim 2026 · son güncelleme: 16 Aralık 2026. Bu dosya rafla ilgili işi yeni bir sohbet/oturumda kaldığı yerden sürdürmek
 içindir. Önce bunu, sonra `README.md`'yi oku.
 
 ## Depo nasıl çalışıyor (kısa)
@@ -26,6 +26,22 @@ içindir. Önce bunu, sonra `README.md`'yi oku.
    `git show origin/oyun/<ad>:oyun-tek-dosya.html > oyunlar/<ad>/index.html`,
    gerekiyorsa `index.html`'deki kart metni → `./tools/raf-tazelik.sh` "Raf taze." → PR → CI yeşil → birleştir.
 5. Her iş için ayrı PR; commit'ler ve konuşma Türkçe.
+
+## Claude Code Game Studios çatısı (16 Aralık 2026)
+
+- Kaynak: Donchitos/Claude-Code-Game-Studios (MIT, `.claude/GAME-STUDIOS-LICENSE`), sürüm 1.3.0 (`abc0de7`).
+- 7 Aralık'ta skills/agents/rules eklenmişti (`a9d78f4`); 16 Aralık'ta hook'lar, `.claude/settings.json`,
+  durum satırı, `CLAUDE.md`, `project.yaml`, `.gitattributes`, `.gitignore`, `.worktreeinclude`,
+  `design/`, `docs/`, `production/`, `src/`, `studio-tests/`, `UPGRADING.md`, `CHANGELOG.md` (çatının
+  sürüm günlüğü) ve `.claude/docs/CCGS-README.md` (upstream README; kökteki README rafın) eklendi.
+  Bilerek alınmayanlar: `.github/CODEOWNERS` ve `FUNDING.yml` (upstream yazarını kod sahibi ve bağış
+  hesabı yapardı), `.github` issue/PR şablonları, `CONTRIBUTING.md`, `SECURITY.md` (çatının kendi
+  deposuna katkı içindir). Doğrulama: 78 skill `skill-lint.sh` ile temiz, 49 agent yüklü.
+- Hook'lar `main`'den açılan oturumlarda çalışır: bozuk JSON commit'ini ve 40 KB üstü tasarım
+  belgesinin tek seferde okunmasını engeller, `main`'e push'ta uyarır. Oyun dallarında (`oyun/<ad>`)
+  çatı yok; orada kullanmak için dala ayrıca alınmalı.
+- `project.yaml`'da `modes.automation: autonomous` (Gamer rutini gözetimsiz çalışsın diye, #54'ten alındı).
+  Motor (Web) ve proje bilgisi henüz girilmedi: `/project-settings` ile girilebilir.
 
 ## Raftaki oyunlar
 
