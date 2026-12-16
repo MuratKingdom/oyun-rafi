@@ -7,14 +7,14 @@
 <style>
   html, body { margin: 0; background: #141821; color: #e8ecf3; font-family: system-ui, sans-serif; }
   main { display: flex; flex-direction: column; align-items: center; padding: 12px; }
-  canvas { width: 100%; max-width: 480px; aspect-ratio: 1 / 1; touch-action: none; border-radius: 8px; }
+  canvas { width: 100%; max-width: 480px; aspect-ratio: 480 / 540; touch-action: none; border-radius: 8px; }
   p { margin: 8px 0 0; font-size: 14px; color: #8a94a8; text-align: center; }
 </style>
 </head>
 <body>
 <main>
-  <canvas id="game" width="480" height="480"></canvas>
-  <p>Oklar/WASD: hareket · Boşluk: hamle · Rakipleri halkanın dışına it, sen düşme · R: yeniden · M: ses</p>
+  <canvas id="game" width="480" height="540"></canvas>
+  <p id="hint">Oklar/WASD: hareket · Boşluk: hamle · Rakipleri halkanın dışına it, sen düşme · R: yeniden · M: ses</p>
 </main>
 <script src="logic.js"></script>
 <script src="render.js"></script>

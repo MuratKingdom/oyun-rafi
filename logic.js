@@ -1,7 +1,7 @@
 'use strict';
 // Halka Dışı — saf oyun mantığı. DOM yok, canvas yok.
 var C = {
-  W: 480, H: 480, CX: 240, CY: 252, R: 200,
+  W: 480, H: 540, CX: 240, CY: 252, R: 200, READY_T: 2.0,
   P_R: 14, P_ACC: 560, DRAG: 1.8, DASH_V: 330, DASH_CD: 1.0,
   REST: 0.95, STUN_V: 110, STUN_T: 0.6, SPAWN_T: 1.2, WAVE_GAP: 1.0, WIN_WAVE: 8, DIE_T: 0.4, FALL_T: 0.4
 };
@@ -24,8 +24,8 @@ function ev(s, type, data) { var e = data || {}; e.type = type; s.events.push(e)
 function createState(seed) {
   seed = (seed >>> 0) || 1;
   var s = {
-    seed: seed, rng: seed | 0, status: 'playing', overReason: '', score: 0,
-    wave: 0, time: 0, clearT: -1, dieT: 0, knocked: 0, nextId: 1,
+    seed: seed, rng: seed | 0, status: 'ready', overReason: '', score: 0,
+    wave: 0, time: 0, countdown: 0, clearT: -1, dieT: 0, knocked: 0, nextId: 1,
     player: { x: C.CX, y: C.CY, vx: 0, vy: 0, r: C.P_R, m: 1, dashCd: 0, dashT: 0 },
     enemies: [], falling: [], events: []
   };
@@ -89,7 +89,19 @@ function distC(b) { return Math.hypot(b.x - C.CX, b.y - C.CY); }
 function step(s, input, dt) {
   input = input || {};
   s.events = [];
-  if (input.restart) return createState((Math.imul(s.seed, 1664525) + 1013904223) >>> 0);
+  if (input.restart) {
+    // yeniden baslatma baslangic ekranini atlar ama "Hazir" sayimiyla acilir
+    var n = createState((Math.imul(s.seed, 1664525) + 1013904223) >>> 0);
+    n.status = 'playing'; n.countdown = C.READY_T;
+    return n;
+  }
+  // Baslangic ekrani: oyuncu dokunana / tusa basana kadar hicbir sey ilerlemez.
+  if (s.status === 'ready') {
+    if (input.start || input.action || input.target || input.left || input.right || input.up || input.down) {
+      s.status = 'playing'; s.countdown = C.READY_T; ev(s, 'begin');
+    }
+    return s;
+  }
   for (var f = s.falling.length - 1; f >= 0; f--) {
     var fb = s.falling[f]; fb.t += dt; fb.x += fb.vx * dt; fb.y += fb.vy * dt;
     if (fb.t >= C.FALL_T) s.falling.splice(f, 1);
@@ -97,6 +109,9 @@ function step(s, input, dt) {
   if (s.status !== 'playing') { s.dieT = Math.min(C.DIE_T, s.dieT + dt); return s; }
   s.time += dt;
   var p = s.player;
+  // "Hazir" sayimi: oyuncu kontrolleri deneyebilir, rakipler henuz hareket etmez.
+  var frozen = s.countdown > 0;
+  if (frozen) s.countdown = Math.max(0, s.countdown - dt);
 
   // oyuncu girdisi
   var ax = (input.right ? 1 : 0) - (input.left ? 1 : 0);
@@ -125,6 +140,7 @@ function step(s, input, dt) {
   var active = [p], i, e;
   for (i = 0; i < s.enemies.length; i++) {
     e = s.enemies[i];
+    if (frozen) continue;
     if (e.spawn > 0) { e.spawn = Math.max(0, e.spawn - dt); continue; }
     if (e.stun > 0) { e.stun = Math.max(0, e.stun - dt); damp(e, dt); e.x += e.vx * dt; e.y += e.vy * dt; active.push(e); continue; }
     var ex = p.x - e.x, ey = p.y - e.y, ed = Math.hypot(ex, ey) || 1;

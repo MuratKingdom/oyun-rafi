@@ -14,9 +14,9 @@ var ctx2d = new Proxy({}, {
   set: function (t, k, v) { t[k] = v; return true; }
 });
 var canvasListeners = {};
-var canvas = { width: 480, height: 480, getContext: function () { return ctx2d; },
+var canvas = { width: 480, height: 540, getContext: function () { return ctx2d; },
   addEventListener: function (t, f) { canvasListeners[t] = f; },
-  getBoundingClientRect: function () { return { left: 0, top: 0, width: 480, height: 480 }; } };
+  getBoundingClientRect: function () { return { left: 0, top: 0, width: 480, height: 540 }; } };
 var winListeners = {}, rafQ = [], store = {};
 global.document = { readyState: 'complete', getElementById: function () { return canvas; }, addEventListener: function () {} };
 global.window = { addEventListener: function (t, f) { winListeners[t] = f; },
@@ -46,6 +46,26 @@ if (!ctrl) { console.log('SONUÇ: ' + fails + ' FAIL'); process.exit(1); }
 
 frames(120);
 check('T5b çizim yapılıyor', calls > 0, 'ctx çağrısı: ' + calls);
+
+check('T5e açılışta başlangıç ekranı', ctrl.getState().status === 'ready' && ctrl.getState().time === 0, 'status=' + ctrl.getState().status);
+// dokunmatik: başlangıç ekranına dokun, sonra HAMLE düğmesi
+canvasListeners.pointerdown({ clientX: 240, clientY: 300, pointerType: 'touch', pointerId: 1, preventDefault: function () {} });
+frames(2);
+var stT = ctrl.getState();
+check('T5f dokunuşla başlar (Hazır sayımı)', stT.status === 'playing' && stT.countdown > 0, 'status=' + stT.status);
+canvasListeners.pointerdown({ clientX: 352 + 50, clientY: 474 + 25, pointerType: 'touch', pointerId: 2, preventDefault: function () {} });
+frames(2);
+canvasListeners.pointerup({ pointerId: 2 });
+check('T5g HAMLE düğmesi hamle yapar', ctrl.getState().player.dashCd > 0, 'dashCd=' + ctrl.getState().player.dashCd.toFixed(2));
+// ikinci parmak: biri sürüklerken diğer parmak hamle
+frames(70);
+canvasListeners.pointerdown({ clientX: 400, clientY: 252, pointerType: 'touch', pointerId: 3, preventDefault: function () {} });
+frames(2);
+var cd0 = ctrl.getState().player.dashCd;
+canvasListeners.pointerdown({ clientX: 100, clientY: 100, pointerType: 'touch', pointerId: 4, preventDefault: function () {} });
+frames(2);
+check('T5h ikinci parmak hamle yapar', cd0 === 0 && ctrl.getState().player.dashCd > 0, 'önce ' + cd0 + ' sonra ' + ctrl.getState().player.dashCd.toFixed(2));
+canvasListeners.pointerup({ pointerId: 4 }); canvasListeners.pointerup({ pointerId: 3 });
 
 var before = JSON.stringify(ctrl.getState().player);
 var px0 = ctrl.getState().player.x;

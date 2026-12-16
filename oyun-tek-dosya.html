@@ -7,20 +7,20 @@
 <style>
   html, body { margin: 0; background: #141821; color: #e8ecf3; font-family: system-ui, sans-serif; }
   main { display: flex; flex-direction: column; align-items: center; padding: 12px; }
-  canvas { width: 100%; max-width: 480px; aspect-ratio: 1 / 1; touch-action: none; border-radius: 8px; }
+  canvas { width: 100%; max-width: 480px; aspect-ratio: 480 / 540; touch-action: none; border-radius: 8px; }
   p { margin: 8px 0 0; font-size: 14px; color: #8a94a8; text-align: center; }
 </style>
 </head>
 <body>
 <main>
-  <canvas id="game" width="480" height="480"></canvas>
-  <p>Oklar/WASD: hareket · Boşluk: hamle · Rakipleri halkanın dışına it, sen düşme · R: yeniden · M: ses</p>
+  <canvas id="game" width="480" height="540"></canvas>
+  <p id="hint">Oklar/WASD: hareket · Boşluk: hamle · Rakipleri halkanın dışına it, sen düşme · R: yeniden · M: ses</p>
 </main>
 <script>/* logic.js */
 'use strict';
 // Halka Dışı — saf oyun mantığı. DOM yok, canvas yok.
 var C = {
-  W: 480, H: 480, CX: 240, CY: 252, R: 200,
+  W: 480, H: 540, CX: 240, CY: 252, R: 200, READY_T: 2.0,
   P_R: 14, P_ACC: 560, DRAG: 1.8, DASH_V: 330, DASH_CD: 1.0,
   REST: 0.95, STUN_V: 110, STUN_T: 0.6, SPAWN_T: 1.2, WAVE_GAP: 1.0, WIN_WAVE: 8, DIE_T: 0.4, FALL_T: 0.4
 };
@@ -43,8 +43,8 @@ function ev(s, type, data) { var e = data || {}; e.type = type; s.events.push(e)
 function createState(seed) {
   seed = (seed >>> 0) || 1;
   var s = {
-    seed: seed, rng: seed | 0, status: 'playing', overReason: '', score: 0,
-    wave: 0, time: 0, clearT: -1, dieT: 0, knocked: 0, nextId: 1,
+    seed: seed, rng: seed | 0, status: 'ready', overReason: '', score: 0,
+    wave: 0, time: 0, countdown: 0, clearT: -1, dieT: 0, knocked: 0, nextId: 1,
     player: { x: C.CX, y: C.CY, vx: 0, vy: 0, r: C.P_R, m: 1, dashCd: 0, dashT: 0 },
     enemies: [], falling: [], events: []
   };
@@ -108,7 +108,19 @@ function distC(b) { return Math.hypot(b.x - C.CX, b.y - C.CY); }
 function step(s, input, dt) {
   input = input || {};
   s.events = [];
-  if (input.restart) return createState((Math.imul(s.seed, 1664525) + 1013904223) >>> 0);
+  if (input.restart) {
+    // yeniden baslatma baslangic ekranini atlar ama "Hazir" sayimiyla acilir
+    var n = createState((Math.imul(s.seed, 1664525) + 1013904223) >>> 0);
+    n.status = 'playing'; n.countdown = C.READY_T;
+    return n;
+  }
+  // Baslangic ekrani: oyuncu dokunana / tusa basana kadar hicbir sey ilerlemez.
+  if (s.status === 'ready') {
+    if (input.start || input.action || input.target || input.left || input.right || input.up || input.down) {
+      s.status = 'playing'; s.countdown = C.READY_T; ev(s, 'begin');
+    }
+    return s;
+  }
   for (var f = s.falling.length - 1; f >= 0; f--) {
     var fb = s.falling[f]; fb.t += dt; fb.x += fb.vx * dt; fb.y += fb.vy * dt;
     if (fb.t >= C.FALL_T) s.falling.splice(f, 1);
@@ -116,6 +128,9 @@ function step(s, input, dt) {
   if (s.status !== 'playing') { s.dieT = Math.min(C.DIE_T, s.dieT + dt); return s; }
   s.time += dt;
   var p = s.player;
+  // "Hazir" sayimi: oyuncu kontrolleri deneyebilir, rakipler henuz hareket etmez.
+  var frozen = s.countdown > 0;
+  if (frozen) s.countdown = Math.max(0, s.countdown - dt);
 
   // oyuncu girdisi
   var ax = (input.right ? 1 : 0) - (input.left ? 1 : 0);
@@ -144,6 +159,7 @@ function step(s, input, dt) {
   var active = [p], i, e;
   for (i = 0; i < s.enemies.length; i++) {
     e = s.enemies[i];
+    if (frozen) continue;
     if (e.spawn > 0) { e.spawn = Math.max(0, e.spawn - dt); continue; }
     if (e.stun > 0) { e.stun = Math.max(0, e.stun - dt); damp(e, dt); e.x += e.vx * dt; e.y += e.vy * dt; active.push(e); continue; }
     var ex = p.x - e.x, ey = p.y - e.y, ed = Math.hypot(ex, ey) || 1;
@@ -205,6 +221,19 @@ var COLORS = {
   bg: '#141821', ring: '#2a3346', ringEdge: '#e0564f', floor: '#1d2433',
   player: '#4fb3ff', light: '#f2c14e', normal: '#f08a4b', heavy: '#c4527a', text: '#e8ecf3', dim: '#8a94a8'
 };
+
+// Dokunmatik HAMLE dugmesi (alt panel, sag). main.js isabet testi icin kullanir.
+var DASH_BTN = { x: 352, y: 474, w: 116, h: 54 };
+
+function wrap(ctx, text, x, y, maxW, lh) {
+  var words = text.split(' '), line = '', n = 0, i, t;
+  for (i = 0; i < words.length; i++) {
+    t = line ? line + ' ' + words[i] : words[i];
+    if (line && ctx.measureText(t).width > maxW) { ctx.fillText(line, x, y + n * lh); n++; line = words[i]; } else line = t;
+  }
+  if (line) { ctx.fillText(line, x, y + n * lh); n++; }
+  return n;
+}
 
 function disc(ctx, x, y, r, color, alpha) {
   ctx.globalAlpha = alpha;
@@ -275,6 +304,42 @@ function draw(ctx, s, view) {
   ctx.textAlign = 'right'; ctx.fillStyle = COLORS.dim;
   ctx.fillText('Rekor: ' + (view.best || 0) + (view.muted ? ' (ses kapalı)' : ''), W - 12, 26);
 
+  // alt panel: kural + cihaza gore kontroller; dokunmatikte HAMLE dugmesi
+  var touch = !!view.touch;
+  ctx.textAlign = 'left'; ctx.font = '17px system-ui, sans-serif';
+  ctx.fillStyle = COLORS.text;
+  ctx.fillText(touch ? 'Rakipleri dışarı it, sen düşme.' : 'Rakipleri kırmızı çizginin dışına it, sen düşme.', 12, 494);
+  ctx.fillStyle = COLORS.dim;
+  ctx.fillText(touch ? 'Sürükle: hareket · HAMLE: itiş' : 'Oklar/WASD: hareket · Boşluk: hamle · R: yeniden', 12, 520);
+  if (touch) {
+    var ready = s.player.dashCd === 0;
+    ctx.fillStyle = ready ? '#4fb3ff' : '#2a3a52';
+    ctx.fillRect(DASH_BTN.x, DASH_BTN.y, DASH_BTN.w, DASH_BTN.h);
+    ctx.fillStyle = ready ? '#0b1a2a' : '#8a94a8'; ctx.font = 'bold 20px system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('HAMLE', DASH_BTN.x + DASH_BTN.w / 2, DASH_BTN.y + 34);
+  }
+
+  if (s.status === 'playing' && s.countdown > 0) {
+    ctx.textAlign = 'center'; ctx.fillStyle = COLORS.text; ctx.font = 'bold 28px system-ui, sans-serif';
+    ctx.fillText('Hazır… ' + Math.ceil(s.countdown), W / 2, C.CY - 70);
+  }
+  if (s.status === 'ready') {
+    ctx.fillStyle = 'rgba(10,12,18,0.85)'; ctx.fillRect(0, 0, W, H);
+    ctx.textAlign = 'center'; ctx.fillStyle = COLORS.text;
+    ctx.font = 'bold 30px system-ui, sans-serif';
+    ctx.fillText('Halka Dışı', W / 2, 100);
+    ctx.font = '18px system-ui, sans-serif';
+    var lines = [
+      'Mavi disk sensin. Rakipleri kırmızı çizginin dışına it, sen düşme.',
+      touch ? 'Parmağını basılı tutup sürükle: disk oraya kayar.' : 'Oklar / WASD: disk o yöne kayar.',
+      touch ? 'HAMLE düğmesi ya da ikinci parmak: ani hız patlaması. Rakibe hızla çarp!' : 'Boşluk: hamle, ani hız patlaması. Rakibe hızla çarp!',
+      C.WIN_WAVE + ' dalgayı temizlersen kazanırsın.'
+    ];
+    var yy = 150;
+    for (var li = 0; li < lines.length; li++) yy += 26 * wrap(ctx, lines[li], W / 2, yy, W - 50, 26) + 12;
+    ctx.font = 'bold 24px system-ui, sans-serif'; ctx.fillStyle = '#ffd24a';
+    ctx.fillText(touch ? 'Başlamak için dokun' : 'Başlamak için Boşluk / Enter / tık', W / 2, yy + 34);
+  }
   if (s.status === 'playing' && s.clearT >= 0) {
     ctx.textAlign = 'center'; ctx.fillStyle = COLORS.text; ctx.font = 'bold 22px system-ui, sans-serif';
     ctx.fillText('Dalga temizlendi!', W / 2, C.CY);
@@ -287,12 +352,12 @@ function draw(ctx, s, view) {
     ctx.font = 'bold 24px system-ui, sans-serif';
     ctx.fillText(s.status === 'won' ? 'Kazandın! 8 dalga temizlendi' : s.overReason, W / 2, H / 2 - 18);
     ctx.fillStyle = COLORS.text; ctx.font = '16px system-ui, sans-serif';
-    ctx.fillText('Skor ' + s.score + ' · Yeniden: R / Boşluk / tıkla', W / 2, H / 2 + 22);
+    ctx.fillText('Skor ' + s.score + ' · Yeniden: ' + (view.touch ? 'dokun' : 'R / Boşluk / tıkla'), W / 2, H / 2 + 22);
   }
 }
 
-if (typeof module !== 'undefined') module.exports = { draw };
-if (typeof window !== 'undefined') window.GameRender = { draw };
+if (typeof module !== 'undefined') module.exports = { draw, DASH_BTN };
+if (typeof window !== 'undefined') window.GameRender = { draw, DASH_BTN };
 </script>
 <script>/* main.js */
 'use strict';
@@ -307,7 +372,16 @@ function bootstrap() {
   var DT = 1 / 60;
   var state = L.createState(newSeed());
   var input = { left: false, right: false, up: false, down: false, action: false, restart: false, target: null };
-  var pressed = { action: false, restart: false }; // aynı karede bas-bırak kaybolmasın
+  var pressed = { action: false, restart: false, start: false };
+  var touch = false;
+  try { touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); } catch (e) { touch = false; }
+  var hintEl = document.getElementById('hint');
+  function setHint() {
+    if (!hintEl || hintEl === canvas) return;
+    hintEl.textContent = touch ? 'Sürükle: hareket · HAMLE düğmesi ya da 2. parmak: hamle · Rakipleri halkanın dışına it, sen düşme'
+      : 'Oklar/WASD: hareket · Boşluk: hamle · Rakipleri halkanın dışına it, sen düşme · R: yeniden · M: ses';
+  }
+  setHint(); // aynı karede bas-bırak kaybolmasın
   var acc = 0, last = null, muted = false, audio = null;
   var shakeT = 0, particles = [], best = loadBest();
 
@@ -339,6 +413,7 @@ function bootstrap() {
       var e = s.events[i];
       if (e.type === 'hit') { tone(180 + Math.min(400, e.power), 0.06, 'square', 0.08); burst(e.x, e.y, '#ffffff', 4); if (e.power > 150) shakeT = 0.12; }
       else if (e.type === 'out') { tone(660, 0.12, 'triangle', 0.15); burst(e.x, e.y, '#f2c14e', 14); shakeT = 0.15; }
+      else if (e.type === 'begin') tone(440, 0.1, 'triangle');
       else if (e.type === 'dash') tone(320, 0.05, 'sawtooth', 0.06);
       else if (e.type === 'clear') { tone(523, 0.1, 'triangle'); tone(784, 0.18, 'triangle'); }
       else if (e.type === 'lose') { tone(140, 0.35, 'sawtooth', 0.18); shakeT = 0.2; burst(s.player.x, s.player.y, '#4fb3ff', 18); }
@@ -360,6 +435,8 @@ function bootstrap() {
   window.addEventListener('keydown', function (ev) {
     var code = codeOf(ev);
     ensureAudio();
+    if (touch) { touch = false; setHint(); }
+    if (state.status === 'ready' && (code === 'Space' || code === 'Enter')) { pressed.start = true; if (ev.preventDefault) ev.preventDefault(); return; }
     if (code === 'KeyR' || ((code === 'Space' || code === 'Enter') && state.status !== 'playing')) {
       pressed.restart = true; if (ev.preventDefault) ev.preventDefault(); return;
     }
@@ -376,15 +453,23 @@ function bootstrap() {
     var r = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0, width: C.W, height: C.H };
     return { x: (ev.clientX - r.left) * C.W / (r.width || C.W), y: (ev.clientY - r.top) * C.H / (r.height || C.H) };
   }
-  var pointerDown = false;
+  // Ilk parmak yonlendirir; HAMLE dugmesine dokunus ya da ikinci parmak hamle yapar.
+  var steerId = null;
+  function inBtn(q) { var b = R.DASH_BTN; return touch && b && q.x >= b.x && q.x <= b.x + b.w && q.y >= b.y && q.y <= b.y + b.h; }
   canvas.addEventListener('pointerdown', function (ev) {
     ensureAudio();
-    if (state.status !== 'playing') { pressed.restart = true; return; }
-    pointerDown = true; input.target = toCanvas(ev);
+    if (ev.pointerType) { var t = ev.pointerType === 'touch' || ev.pointerType === 'pen'; if (t !== touch) { touch = t; setHint(); } }
     if (ev.preventDefault) ev.preventDefault();
+    if (state.status === 'ready') { pressed.start = true; return; }
+    if (state.status !== 'playing') { pressed.restart = true; return; }
+    var q = toCanvas(ev);
+    if (inBtn(q) || (steerId !== null && steerId !== ev.pointerId)) { pressed.action = true; return; }
+    steerId = ev.pointerId === undefined ? 1 : ev.pointerId; input.target = q;
   });
-  canvas.addEventListener('pointermove', function (ev) { if (pointerDown) input.target = toCanvas(ev); });
-  function up() { pointerDown = false; input.target = null; }
+  canvas.addEventListener('pointermove', function (ev) {
+    if (steerId !== null && (ev.pointerId === undefined || ev.pointerId === steerId)) input.target = toCanvas(ev);
+  });
+  function up(ev) { if (!ev || ev.pointerId === undefined || ev.pointerId === steerId) { steerId = null; input.target = null; } }
   canvas.addEventListener('pointerup', up);
   canvas.addEventListener('pointercancel', up);
 
@@ -394,8 +479,8 @@ function bootstrap() {
     var n = 0;
     while (acc >= DT && n < 5) {
       var inp = { left: input.left, right: input.right, up: input.up, down: input.down,
-        action: input.action || pressed.action, restart: pressed.restart, target: input.target };
-      pressed.action = false; pressed.restart = false;
+        action: input.action || pressed.action, restart: pressed.restart, start: pressed.start, target: input.target };
+      pressed.action = false; pressed.restart = false; pressed.start = false;
       state = L.step(state, inp, DT);
       handleEvents(state);
       acc -= DT; n++;
@@ -407,7 +492,7 @@ function bootstrap() {
       if (p.life <= 0) particles.splice(i, 1);
     }
     var sh = shakeT > 0 ? { x: (Math.random() - 0.5) * 8, y: (Math.random() - 0.5) * 8 } : { x: 0, y: 0 };
-    R.draw(ctx, state, { C: C, best: best, muted: muted, shake: sh, particles: particles });
+    R.draw(ctx, state, { C: C, best: best, muted: muted, shake: sh, particles: particles, touch: touch });
     window.requestAnimationFrame(frame);
   }
   window.requestAnimationFrame(frame);
