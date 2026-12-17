@@ -1,58 +1,68 @@
-# 🕹️ Oyun Rafı
+# Otlak Dönüşü
 
-Gamer rutininin ürettiği küçük ama **bitmiş** tarayıcı oyunlarının rafı.
-Haftada iki oyun (pazartesi ve perşembe); her biri kurulumsuz, sunucusuz, derlemesiz — tek dosya HTML.
+**Kanat:** sandbox/inşa
+**Tek cümle:** Sürünü altı çayır arasında gezdirip otu tüketmeden koyun satarak sekiz sezon boyunca artan satış kotalarını tutturuyorsun.
 
-**→ [Rafı aç: `index.html`](index.html)**
+## Nasıl oynanır
+**Tarayıcıda oyna (kurulumsuz):**
+https://htmlpreview.github.io/?https://github.com/MuratKingdom/oyun-rafi/blob/oyun/otlak/index.html
+Bu, üçüncü taraf bir görüntüleyicidir; kurulum gerektirmez ama garanti edilmez ve bu link
+tarayıcıda elle denenmemiştir.
 
-GitHub Pages açıksa raf doğrudan `https://muratkingdom.github.io/oyun-rafi/`
-adresinde oynanır. Açık değilse: depoyu klonla, `index.html`'i tarayıcıda aç.
+**Yerelde oynamak istersen:** `oyun-rafi` deposunda `oyun/otlak` dalını seç → Code →
+Download ZIP (veya dalı klonla), `index.html` dosyasını herhangi bir modern tarayıcıda aç.
+Tek dosya isteyen için `oyun-tek-dosya.html` tek başına çalışır. Kurulum, derleme, sunucu,
+internet bağlantısı gerekmez.
 
-## Oyunlar
+## Kontroller
+- `1`–`6` → sürüyü o numaralı çayıra götür (yol 1 sn sürer, yolda sürü yemez)
+- Oklar (`←` `→` `↑` `↓`) / `A` `D` `W` → sürüyü komşu çayıra götür
+- `S` veya `Boşluk` → bir koyun sat (+1 skor; sürüde en az 1 koyun kalır)
+- Fare/dokunma → çayıra tıkla: oraya git · `SAT` düğmesine tıkla: koyun sat
+- `R` → yeniden başla (bitiş ekranında `Boşluk`, `Enter` veya tıklama da olur)
+- `M` → sesi aç/kapat
 
-| Oyun | Kanat | Ne | Oyna | Kaynak |
-|---|---|---|---|---|
-| Yerçekimi Tüneli | arcade/fizik | Tek tuşla yerçekimini ters çevirip dar bir tünelde engellerden kaçıyorsun. | [`oyunlar/gravtunel/`](oyunlar/gravtunel/index.html) | [`oyun/gravtunel`](../../tree/oyun/gravtunel) |
-| Son Kuyu | sandbox/inşa | 5×5 karede kolektör kurup kuyu inşa ederek tükenen suyu dengeliyorsun. | [`oyunlar/sonkuyu/`](oyunlar/sonkuyu/index.html) | [`oyun/sonkuyu`](../../tree/oyun/sonkuyu) |
-| Sekme Gücü (Bopgate) | arcade/fizik | Zıplayan topu tek tuşla havada tutup dar kapılardan geçiriyorsun; sonsuz mod, mağaza, günlük görevler, neon görünüm. | [`oyunlar/sekmeguc/`](oyunlar/sekmeguc/index.html) | [`oyun/sekmeguc`](../../tree/oyun/sekmeguc) |
-| Tohum Payı | sandbox/inşa | Altı tarlada tohum ayırıp her akşam artan yemek payını karşılıyorsun. | [`oyunlar/tohumpayi/`](oyunlar/tohumpayi/index.html) | [`oyun/tohumpayi`](../../tree/oyun/tohumpayi) |
+## Ana mekanik, amaç ve kurallar
+- Her çayırın otu **lojistik** büyür: `dg/dt = 0,22 × g × (1 − g/100)`. Yarı dolu (≈50) çayır en hızlı büyür; çok kısa ya da dolu çayır yavaş büyür.
+- Sürü bulunduğu çayırda koyun başına 0,6 ot/sn yer. Ot 30'un altına inerse sürü tam doyamaz, tokluk düşer.
+- Bir çayırın otu 2'nin altına inerse **kalıcı çöl** olur, bir daha büyümez.
+- Tokluk 70'in üstündeyken sürü kendiliğinden büyür (koyun başına 0,05/sn). Tokluk 0'da her saniye bir koyun ölür.
+- Her sezon 30 sn; sezon sonunda o sezonda satılan koyun kotaya (4, 6, 8 … 18) ulaşmazsa oyun biter.
+- Kaybetme sebepleri ekrana yazılır: "Sezon kotası tutmadı", "Sürü açlıktan kırıldı", "Bütün çayırlar çöle döndü".
+- 8 sezon tamamlanırsa kazanılır; skor = satılan koyun (+ kazanınca kalan sürü). En iyi skor `localStorage`'da tutulur.
+- Gerilim: kota için sürü büyümeli, büyük sürü otu hızla bitirir; çayırlar yarı doluyken dönüştürmek gerekir.
 
-Her oyunun ayrıntılı kaydı — ana mekanik, ne çalışıyor / ne eksik,
-geliştirmek için ilk adım, doğrulama durumu — katalog issue'sundadır.
+## NE ÇALIŞIYOR
+- Oyun 10 saniyede ilerliyor, ot ve sürü değişiyor (kanıt: T1)
+- Pasif oyuncu sezon kotası yüzünden kaybediyor, sebep yazılıyor (kanıt: T2, T6)
+- Tek çayırda aşırı otlatma çayırı çöle çeviriyor (kanıt: T2b)
+- Basit bir kural setiyle oynayan bot 4 farklı seed'de 8 sezonu kazanıyor, skor 207 (kanıt: T3)
+- Aynı seed aynı başlangıç durumunu veriyor (kanıt: T4)
+- Yükleme, çizim, tuş girdisi ve `R` ile yeniden başlatma bağlı (kanıt: T5a–T5e, grep W1–W4)
+- `index.html` ve `oyun-tek-dosya.html` headless Chromium'da konsol hatasız açılıyor, `3` + `S` tuşları sürüyü taşıyıp koyun satıyor, sıfır dış istek (kanıt: tarayıcı)
 
-## Bu depo nasıl düzenlenmiş
+## NE EKSİK / İSKELE
+- Mevsim/hava olayı yok; ot büyüme hızı oyun boyunca sabit.
+- Kurt, hastalık gibi rastgele olay yok; seed yalnızca başlangıç ot miktarını değiştiriyor.
+- Denge yalnızca bot ile denendi; bot 4 seed'de aynı skoru (207) aldı, yani seed farkı oyunu az etkiliyor.
+- Ot saplarının çizimi düzenli çapraz çizgiler halinde görünüyor; görsel olarak kaba.
+- Başlangıçta ilk tuş `Boşluk` ise bir koyun satılarak oyun başlar.
 
-- **`main`** — rafın kendisi. `index.html` (vitrin), `oyunlar/<ad>/index.html`
-  (oynanabilir kopyalar), `tools/`, `.github/`.
-- **`oyun/<ad>`** — her oyunun kendi dalı: kaynak dosyalar, testler, kendi
-  README'si, LICENSE ve `oyun-tek-dosya.html` (tek dosya derlemesi).
-- **[issue #2 — 🕹️ Katalog](../../issues/2)** — rutinin okuduğu kalıcı katalog.
-  Aynı fikri iki kez kurmamak ve üst üste aynı türden oyun yapmamak için var.
-- **[issue #1 — 🎮 Koşu raporları](../../issues/1)** — her koşunun arşivi.
+## Doğrulama durumu
+- `node --check` altı JS dosyasında çıkış kodu 0.
+- `node test.js`: T1, T2, T2b, T3, T4, T6 PASS, çıkış kodu 0.
+- `node test-dom.js`: T5a–T5e PASS, çıkış kodu 0.
+- Headless Chromium (Playwright) ile `file://` altında açıldı; konsol hatası yok, dış istek yok; tuş girdisi, kayıp ekranı ve `R` ile yeniden başlatma ekran görüntüleriyle kontrol edildi.
+- Oynanabilirliği tarayıcıda elle doğrulanmadı; headless mantık ve yükleme testleri geçti.
 
-`main`'deki oynanabilir kopyalar, oyun dallarındaki `oyun-tek-dosya.html`
-dosyalarının birebir kopyalarıdır. Rutin yalnız dallara ve issue'lara yazar,
-`main`'i hiç bilmez — bu yüzden kopyaların eskimesi gerçek bir risk.
-`tools/raf-tazelik.sh` bunu denetler ve `.github/workflows/raf-tazelik.yml`
-her `main` push'unda, ayrıca rutin koşularının ertesi günü (salı ve cuma)
-otomatik çalıştırır. Eskime sessiz kalmaz, CI'ı kırar.
+## Varlıklar ve telif
+Tüm görseller Canvas ile, sesler WebAudio ile kod içinde üretilmiştir. Dış varlık, dış font,
+CDN bağımlılığı yoktur. Bu oyun hiçbir tescilli oyunun klonu değildir; yenilenen kaynağın
+aşırı tüketimi (dönüşümlü otlatma) fikrinden esinlenilmiştir.
 
-Yeni bir oyun dalı eklendiğinde rafı güncellemek için:
+## Bilinen sınır
+`file://` altında en yüksek skor kaydı bazı tarayıcılarda çalışmayabilir; oyun yine oynanır.
 
-```bash
-git fetch origin '+refs/heads/oyun/*:refs/remotes/origin/oyun/*'
-git show origin/oyun/<ad>:oyun-tek-dosya.html > oyunlar/<ad>/index.html
-# sonra index.html'e oyunun kartını ekle
-./tools/raf-tazelik.sh   # yeşil olmalı
-```
-
-## Dürüstlük notu
-
-Oyunların hiçbiri bir insan tarafından uzun süre elle oynanarak test
-edilmedi. Doğrulama, her oyunun kendi dalındaki mantık ve DOM testleriyle
-(hepsi PASS, çıkış kodu 0) ve headless tarayıcıda açılış + girdi + ekran
-görüntüsü kontrolleriyle yapıldı. Her oyunun README'si ve katalog satırı
-"NE ÇALIŞIYOR" ile "NE EKSİK" bölümlerini ayrı ayrı listeler.
-
-Tüm görseller Canvas ile, sesler WebAudio ile kod içinde üretilir. Dış varlık,
-dış font, dış kütüphane yoktur.
+## Geliştirmek isteyen için ilk adım
+`logic.js` içindeki `step()` fonksiyonunda ot büyümesine sezon çarpanı ekle (ör. `CONFIG.regrow`'u
+sezon numarasına göre yaz/kış diye değiştir) ki seed ve sezonlar oyunu gerçekten farklılaştırsın.
